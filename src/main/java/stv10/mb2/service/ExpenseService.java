@@ -1,6 +1,7 @@
 package stv10.mb2.service;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import stv10.mb2.model.Account;
@@ -29,6 +30,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,7 +44,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ExpenseService {
 
-    private final ExpenseRepository expenseRepository;
+  public static final String ACCOUNT_NOT_FOUND = "Account not found: ";
+  private final ExpenseRepository expenseRepository;
     private final AccountRepository accountRepository;
     private final TagRepository tagRepository;
     private final ExpenseSpecificationBuilder specificationBuilder;
@@ -60,7 +63,7 @@ public class ExpenseService {
         for (CreateExpenseDTO dto : dtos) {
             Expense expense = new Expense();
             expense.setDescription(dto.description());
-            expense.setAmount(dto.amount() != null ? dto.amount() : BigDecimal.ZERO);
+            expense.setAmount(getAmountFromNullable(dto.amount()));
             expense.setCategory(dto.category());
             expense.setCreatedAt(Optional.ofNullable(dto.createdAt()).orElseGet(LocalDateTime::now));
             expense.setAccountId(dto.accountId());
@@ -76,7 +79,7 @@ public class ExpenseService {
 
             if (dto.accountId() != null) {
                 Account account = accountRepository.findById(dto.accountId())
-                        .orElseThrow(() -> new IllegalArgumentException("Account not found: " + dto.accountId()));
+                        .orElseThrow(() -> new IllegalArgumentException(ACCOUNT_NOT_FOUND + dto.accountId()));
                 account.setBalance(account.getBalance().subtract(expense.getAmount()));
                 accountRepository.save(account);
             }
@@ -97,38 +100,21 @@ public class ExpenseService {
             Expense expense = expenseRepository.findById(dto.id())
                     .orElseThrow(() -> new IllegalArgumentException("Expense not found: " + dto.id()));
 
-            BigDecimal oldAmount = expense.getAmount() != null ? expense.getAmount() : BigDecimal.ZERO;
+            BigDecimal oldAmount = getAmountFromNullable(expense.getAmount());
             UUID oldAccountId = expense.getAccountId();
 
-            BigDecimal newAmount = dto.amount() != null ? dto.amount() : BigDecimal.ZERO;
+            BigDecimal newAmount = getAmountFromNullable(dto.amount());
             UUID newAccountId = dto.accountId();
 
-            if (oldAccountId != null && oldAccountId.equals(newAccountId)) {
-                BigDecimal difference = newAmount.subtract(oldAmount);
-                if (difference.compareTo(BigDecimal.ZERO) != 0) {
-                    Account account = accountRepository.findById(oldAccountId)
-                            .orElseThrow(() -> new IllegalArgumentException("Account not found: " + oldAccountId));
-                    account.setBalance(account.getBalance().subtract(difference));
-                    accountRepository.save(account);
-                }
-            } else {
-                if (oldAccountId != null) {
-                    Account oldAccount = accountRepository.findById(oldAccountId)
-                            .orElseThrow(() -> new IllegalArgumentException("Account not found: " + oldAccountId));
-                    oldAccount.setBalance(oldAccount.getBalance().add(oldAmount));
-                    accountRepository.save(oldAccount);
-                }
-                if (newAccountId != null) {
-                    Account newAccount = accountRepository.findById(newAccountId)
-                            .orElseThrow(() -> new IllegalArgumentException("Account not found: " + newAccountId));
-                    newAccount.setBalance(newAccount.getBalance().subtract(newAmount));
-                    accountRepository.save(newAccount);
-                }
-            }
+            tryUpdateSameAccountAmount(newAmount, oldAmount, oldAccountId, newAccountId);
+            tryAddAmountToAccount(oldAccountId, oldAmount);
+            trySubtractAmountToAccount(newAccountId,newAmount);
+
 
             expense.setDescription(dto.description());
             expense.setAmount(newAmount);
             expense.setCategory(dto.category());
+
             if (dto.createdAt() != null) {
                 expense.setCreatedAt(dto.createdAt());
             }
@@ -147,28 +133,39 @@ public class ExpenseService {
         return expenseRepository.saveAll(updatedExpenses);
     }
 
-    @Transactional
-    public Expense addExpense(Expense expense) {
-        expense.setCreatedAt(Optional.ofNullable(expense.getCreatedAt()).orElseGet(LocalDateTime::now));
+  private static @NonNull BigDecimal getAmountFromNullable(BigDecimal expense) {
+    return expense != null ? expense : BigDecimal.ZERO;
+  }
 
-        if (expense.getTag() != null && expense.getTag().getId() != null) {
-            expense.setTag(tagRepository.findById(expense.getTag().getId()).orElse(null));
-        } else {
-            expense.setTag(null);
-        }
-
-        Expense savedExpense = expenseRepository.save(expense);
-
-        Optional.ofNullable(expense.getAccountId())
-                .ifPresent(accountId -> {
-                    Account account = accountRepository.findById(accountId)
-                            .orElseThrow(() -> new IllegalArgumentException("Account not found"));
-                    account.setBalance(account.getBalance().subtract(expense.getAmount()));
-                    accountRepository.save(account);
-                });
-
-        return savedExpense;
+  private void tryAddAmountToAccount(UUID accountId, BigDecimal amount) {
+    if (accountId != null) {
+      Account oldAccount = accountRepository.findById(accountId)
+        .orElseThrow(() -> new IllegalArgumentException(ACCOUNT_NOT_FOUND + accountId));
+      oldAccount.setBalance(oldAccount.getBalance().add(amount));
+      accountRepository.save(oldAccount);
     }
+  }
+
+  private void trySubtractAmountToAccount(UUID accountId, BigDecimal amount) {
+      if(accountId != null) {
+        Account oldAccount = accountRepository.findById(accountId)
+          .orElseThrow(() -> new IllegalArgumentException(ACCOUNT_NOT_FOUND + accountId));
+        oldAccount.setBalance(oldAccount.getBalance().subtract(amount));
+        accountRepository.save(oldAccount);
+      }
+  }
+
+  private void tryUpdateSameAccountAmount(BigDecimal newAmount, BigDecimal oldAmount, UUID oldAccountId, UUID newAccountId) {
+    if (oldAccountId != null && oldAccountId.equals(newAccountId)) {
+      BigDecimal difference = newAmount.subtract(oldAmount);
+      if (difference.compareTo(BigDecimal.ZERO) != 0) {
+        Account account = accountRepository.findById(oldAccountId)
+          .orElseThrow(() -> new IllegalArgumentException(ACCOUNT_NOT_FOUND + oldAccountId));
+        account.setBalance(account.getBalance().subtract(difference));
+        accountRepository.save(account);
+      }
+    }
+  }
 
     public List<Expense> getAllExpenses() {
         return expenseRepository.findAll();
@@ -189,14 +186,12 @@ public class ExpenseService {
 
     @Transactional
     public void deleteExpense(UUID id) {
-        expenseRepository.findById(id).ifPresent(expense -> {
-            Optional.ofNullable(expense.getAccountId())
-                    .flatMap(accountRepository::findById)
-                    .ifPresent(account -> {
-                        account.setBalance(account.getBalance().add(expense.getAmount()));
-                        accountRepository.save(account);
-                    });
-        });
+        expenseRepository.findById(id).ifPresent(expense -> Optional.ofNullable(expense.getAccountId())
+                .flatMap(accountRepository::findById)
+                .ifPresent(account -> {
+                    account.setBalance(account.getBalance().add(expense.getAmount()));
+                    accountRepository.save(account);
+                }));
         expenseRepository.deleteById(id);
     }
 
@@ -221,7 +216,7 @@ public class ExpenseService {
                     .map(Expense::getAmount)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-            Double percentage = 0.0;
+            double percentage = 0.0;
             if (totalAmount.compareTo(BigDecimal.ZERO) > 0) {
                 percentage = groupTotal.multiply(BigDecimal.valueOf(100))
                         .divide(totalAmount, 2, RoundingMode.HALF_UP)
@@ -345,14 +340,13 @@ public class ExpenseService {
         if (yearMonthStr != null && !yearMonthStr.trim().isEmpty()) {
             try {
                 return YearMonth.parse(yearMonthStr.trim());
-            } catch (Exception ignored) {
-            }
+            } catch (Exception _) { /*Dejar que vaya el default*/}
         }
-        return YearMonth.now();
+        return YearMonth.now(ZoneId.systemDefault());
     }
 
     private String formatMonthLabel(YearMonth ym) {
-        String formatted = ym.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.forLanguageTag("es")));
+        String formatted = ym.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()));
         return formatted.substring(0, 1).toUpperCase(Locale.ROOT) + formatted.substring(1).replace(".", "");
     }
 }

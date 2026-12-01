@@ -7,4 +7,9 @@ spring:
       dev:
         - dev
         - local
-
+  web:
+    locale: es_AR
+    locale-resolver: fixed
+  jackson:
+    locale: es_AR
+    time-zone: America/Argentina/Buenos_Aires
