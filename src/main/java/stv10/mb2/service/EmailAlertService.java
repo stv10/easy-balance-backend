@@ -3,17 +3,16 @@ package stv10.mb2.service;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
 import stv10.mb2.config.ResendProperties;
 import stv10.mb2.model.FixedExpense;
 import stv10.mb2.repository.FixedExpenseRepository;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +26,7 @@ public class EmailAlertService {
 
     private final FixedExpenseRepository fixedExpenseRepository;
     private final ResendProperties resendProperties;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestClient restClient = RestClient.create();
 
     @Scheduled(cron = "0 0 9 * * *") // Todos los días a las 9 AM
     public void checkAndSendAlerts() {
@@ -35,7 +34,7 @@ public class EmailAlertService {
                 .filter(s -> !s.isEmpty())
                 .ifPresentOrElse(
                         apiKey -> {
-                            int todayDay = LocalDate.now().getDayOfMonth();
+                            int todayDay = LocalDate.now(ZoneId.systemDefault()).getDayOfMonth();
                             List<FixedExpense> dueToday = fixedExpenseRepository.findByDueDay(todayDay);
 
                             if (dueToday.isEmpty()) {
@@ -68,10 +67,6 @@ public class EmailAlertService {
         try {
             String url = "https://api.resend.com/emails";
 
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.setBearerAuth(apiKey);
-
             Map<String, Object> payload = new HashMap<>();
             String from = Optional.ofNullable(resendProperties.getFromEmail())
                     .filter(s -> !s.isEmpty())
@@ -86,10 +81,14 @@ public class EmailAlertService {
             payload.put("subject", "⚠️ Recordatorio de Vencimientos Hoy");
             payload.put("html", htmlContent);
 
-            HttpEntity<Map<String, Object>> request = new HttpEntity<>(payload, headers);
-
             log.info("Sending email alert to {} via Resend...", to);
-            restTemplate.postForObject(url, request, String.class);
+            restClient.post()
+                    .uri(url)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .headers(h -> h.setBearerAuth(apiKey))
+                    .body(payload)
+                    .retrieve()
+                    .toBodilessEntity();
             log.info("Email alert sent successfully.");
         } catch (Exception e) {
             log.error("Failed to send email alert via Resend", e);

@@ -6,7 +6,7 @@ Easy Balance Backend is a RESTful API built with Spring Boot and Java 25. It pro
 
 ## 🚀 Tech Stack
 
-- **Framework**: [Spring Boot 4.1.1](https://spring.io/projects/spring-boot)
+- **Framework**: [Spring Boot 4.2.0](https://spring.io/projects/spring-boot)
 - **Language**: Java 25
 - **Database**: PostgreSQL (JPA / Hibernate)
 - **Security**: Spring Security & JWT Authentication
