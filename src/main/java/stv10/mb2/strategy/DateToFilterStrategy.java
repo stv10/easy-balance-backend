@@ -33,7 +33,7 @@ public class DateToFilterStrategy implements ExpenseFilterStrategy {
                             dateTime = LocalDateTime.parse(val);
                         }
                         return cb.lessThanOrEqualTo(root.get("createdAt"), dateTime);
-                    } catch (DateTimeParseException e) {
+                    } catch (DateTimeParseException _) {
                         throw new IllegalArgumentException("Fecha 'hasta' inválida: " + val);
                     }
                 })

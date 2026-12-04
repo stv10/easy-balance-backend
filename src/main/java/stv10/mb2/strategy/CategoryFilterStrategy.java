@@ -25,7 +25,7 @@ public class CategoryFilterStrategy implements ExpenseFilterStrategy {
                     try {
                         ExpenseCategory category = ExpenseCategory.valueOf(val.toUpperCase());
                         return cb.equal(root.get("category"), category);
-                    } catch (IllegalArgumentException e) {
+                    } catch (IllegalArgumentException _) {
                         throw new IllegalArgumentException("Categoría inválida: " + val);
                     }
                 })

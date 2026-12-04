@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.*;
 import stv10.mb2.dto.CreateTagDTO;
 import stv10.mb2.dto.UpdateTagDTO;
 import stv10.mb2.model.Tag;
-import stv10.mb2.service.TagService;
+import stv10.mb2.service.tag.TagService;
 
 import java.util.List;
 import java.util.UUID;

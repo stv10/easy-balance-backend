@@ -15,6 +15,60 @@ Easy Balance Backend is a RESTful API built with Spring Boot and Java 25. It pro
 
 ---
 
+## 📦 Project Structure
+
+All code lives under `src/main/java/stv10/mb2/`:
+
+- **`controller/`**: REST controllers. Every route is under `/api/*`.
+- **`service/`**: Business logic, including monthly generation, account balance updates on expenses, analytics and trends, and the daily email alerts. Tag logic is in `service/tag/`.
+- **`repository/`**: Spring Data JPA repositories, one per entity.
+- **`model/`**: JPA entities. `FixedExpense` and `BudgetConfig` are templates. `MonthlyFixedExpense` and `MonthlyBudgetConfig` are their per-month copies, keyed by `yearMonth` (for example `2026-08`).
+- **`dto/`**: Request and response records, including the server-side pagination types `SSPRequest`, `SSPFilter` and `SSPResponse`.
+- **`strategy/`**: Filters for `POST /api/expenses/ssp`. To add a filter, create a new `@Component` that implements `ExpenseFilterStrategy`. You don't need to change `ExpenseSpecificationBuilder`.
+- **`config/`**: Security (JWT filter, token provider, `SecurityConfig`), admin user seeding, Resend properties, and the global exception handler.
+
+---
+
+## 🔌 API Endpoints
+
+Every endpoint except `/api/auth/**` needs an `Authorization: Bearer <token>` header. `yearMonth` uses the `YYYY-MM` format.
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/auth/login` | Log in and get a JWT. |
+| `GET` | `/api/accounts` | List accounts. |
+| `POST` | `/api/accounts` | Create an account. |
+| `PUT` | `/api/accounts/{id}` | Update an account. |
+| `DELETE` | `/api/accounts/{id}` | Delete an account. |
+| `GET` | `/api/config` | Get the budget config template. |
+| `PUT` | `/api/config` | Update the budget config template. |
+| `GET` | `/api/fixed-expenses` | List fixed expense templates. |
+| `POST` | `/api/fixed-expenses` | Create a fixed expense template. |
+| `PUT` | `/api/fixed-expenses/{id}` | Update a fixed expense template. |
+| `DELETE` | `/api/fixed-expenses/{id}` | Delete a fixed expense template. |
+| `GET` | `/api/dashboard/summary?yearMonth=` | Get the monthly summary. `yearMonth` is optional. |
+| `GET` | `/api/dashboard/trends?months=&endYearMonth=` | Get monthly trends. Both parameters are optional. |
+| `POST` | `/api/dashboard/generate?yearMonth=` | Create the month's copies from the templates. |
+| `POST` | `/api/dashboard/regenerate?yearMonth=` | Rebuild the month's copies from the templates. |
+| `PUT` | `/api/dashboard/budget?yearMonth=` | Update the month's budget split. |
+| `POST` | `/api/dashboard/budget/reset?yearMonth=` | Reset the month's budget to the template. |
+| `GET` | `/api/expenses` | List all expenses. |
+| `POST` | `/api/expenses` | Create expenses in bulk and deduct them from their accounts. |
+| `PUT` | `/api/expenses` | Update expenses in bulk and rebalance their accounts. |
+| `DELETE` | `/api/expenses/{id}` | Delete an expense. |
+| `POST` | `/api/expenses/ssp` | List expenses with paging and filters. |
+| `GET` | `/api/expenses/analytics/monthly?yearMonth=` | Get expense analytics for a month. |
+| `GET` | `/api/expenses/analytics/tag-history?tagId=&yearMonth=` | Get a tag's spending month by month. |
+| `GET` | `/api/expenses/by-tag?tagId=&yearMonth=` | List expenses by tag. |
+| `PATCH` / `PUT` | `/api/expenses/{id}/tag` | Set or clear an expense's tag. |
+| `PATCH` / `PUT` | `/api/expenses/bulk-tag` | Set a tag on several expenses. |
+| `GET` | `/api/tags` | List tags. |
+| `POST` | `/api/tags` | Create a tag. Returns `201`. |
+| `PUT` | `/api/tags/{id}` | Update a tag. |
+| `DELETE` | `/api/tags/{id}` | Delete a tag. Returns `204`. |
+
+---
+
 ## 🛠️ Local Development Setup
 
 ### Prerequisites
