@@ -25,7 +25,7 @@ public class AccountFilterStrategy implements ExpenseFilterStrategy {
                     try {
                         UUID accountId = UUID.fromString(val);
                         return cb.equal(root.get("accountId"), accountId);
-                    } catch (IllegalArgumentException e) {
+                    } catch (IllegalArgumentException _) {
                         throw new IllegalArgumentException("ID de cuenta inválido: " + val);
                     }
                 })
