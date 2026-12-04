@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 import stv10.mb2.dto.DashboardSummaryDTO;
 import stv10.mb2.dto.MonthlyBudgetConfigDTO;
+import stv10.mb2.dto.MonthlyTrendsDTO;
 import stv10.mb2.service.DashboardService;
 
 @RestController
@@ -16,6 +17,12 @@ public class DashboardController {
     @GetMapping("/summary")
     public DashboardSummaryDTO getSummary(@RequestParam(required = false) String yearMonth) {
         return service.getSummary(yearMonth);
+    }
+
+    @GetMapping("/trends")
+    public MonthlyTrendsDTO getMonthlyTrends(@RequestParam(required = false) Integer months,
+                                             @RequestParam(required = false) String endYearMonth) {
+        return service.getMonthlyTrends(months, endYearMonth);
     }
 
     @PostMapping("/generate")

@@ -345,7 +345,7 @@ public class ExpenseService {
         return YearMonth.now(ZoneId.systemDefault());
     }
 
-    private String formatMonthLabel(YearMonth ym) {
+    static String formatMonthLabel(YearMonth ym) {
         String formatted = ym.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()));
         return formatted.substring(0, 1).toUpperCase(Locale.ROOT) + formatted.substring(1).replace(".", "");
     }
