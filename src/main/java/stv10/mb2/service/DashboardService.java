@@ -4,9 +4,10 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +20,8 @@ import stv10.mb2.dto.CategorySummaryDTO;
 import stv10.mb2.dto.DashboardSummaryDTO;
 import stv10.mb2.dto.MonthlyBudgetConfigDTO;
 import stv10.mb2.dto.MonthlyFixedExpenseDTO;
+import stv10.mb2.dto.MonthlyTrendDTO;
+import stv10.mb2.dto.MonthlyTrendsDTO;
 import stv10.mb2.model.BudgetConfig;
 import stv10.mb2.model.Expense;
 import stv10.mb2.model.ExpenseCategory;
@@ -30,10 +33,14 @@ import stv10.mb2.repository.ExpenseRepository;
 import stv10.mb2.repository.FixedExpenseRepository;
 import stv10.mb2.repository.MonthlyBudgetConfigRepository;
 import stv10.mb2.repository.MonthlyFixedExpenseRepository;
+import stv10.mb2.service.MonthlyTrendCalculator.TrendData;
 
 @Service
 @RequiredArgsConstructor
 public class DashboardService {
+
+  private static final int DEFAULT_TREND_MONTHS = 6;
+  private static final int MAX_TREND_MONTHS = 24;
 
   private final BudgetConfigRepository budgetConfigRepository;
   private final MonthlyBudgetConfigRepository monthlyBudgetConfigRepository;
@@ -47,9 +54,9 @@ public class DashboardService {
     try {
       yearMonth = (yearMonthStr != null && !yearMonthStr.trim().isEmpty())
           ? YearMonth.parse(yearMonthStr)
-          : YearMonth.now();
-    } catch (Exception e) {
-      yearMonth = YearMonth.now();
+          : YearMonth.now(ZoneId.systemDefault());
+    } catch (Exception _) {
+      yearMonth = YearMonth.now(ZoneId.systemDefault());
     }
     final String finalYearMonthStr = yearMonth.toString();
     final YearMonth finalYearMonth = yearMonth;
@@ -129,11 +136,11 @@ public class DashboardService {
           .build());
     }
 
-    Map<ExpenseCategory, CategorySummaryDTO> categoryMap = new HashMap<>();
+    Map<ExpenseCategory, CategorySummaryDTO> categoryMap = new EnumMap<>(ExpenseCategory.class);
     BigDecimal totalRemaining = BigDecimal.ZERO;
 
     for (ExpenseCategory category : ExpenseCategory.values()) {
-      Integer percentage = getPercentageForCategory(vidaPct, ocioPct, inversionPct, category);
+      Integer percentage = percentageFor(category, vidaPct, ocioPct, inversionPct);
       BigDecimal assignedBudget = totalBudget
           .multiply(new BigDecimal(percentage))
           .divide(new BigDecimal(100), 2, RoundingMode.HALF_UP);
@@ -184,7 +191,7 @@ public class DashboardService {
   public DashboardSummaryDTO generateMonthlyExpenses(String yearMonthStr) {
     try {
       YearMonth.parse(yearMonthStr);
-    } catch (Exception e) {
+    } catch (Exception _) {
       throw new IllegalArgumentException("Invalid yearMonth format: " + yearMonthStr);
     }
 
@@ -228,7 +235,7 @@ public class DashboardService {
   public DashboardSummaryDTO regenerateMonthlyExpenses(String yearMonthStr) {
     try {
       YearMonth.parse(yearMonthStr);
-    } catch (Exception e) {
+    } catch (Exception _) {
       throw new IllegalArgumentException("Invalid yearMonth format: " + yearMonthStr);
     }
 
@@ -266,7 +273,7 @@ public class DashboardService {
   public DashboardSummaryDTO updateMonthlyBudget(String yearMonthStr, MonthlyBudgetConfigDTO dto) {
     try {
       YearMonth.parse(yearMonthStr);
-    } catch (Exception e) {
+    } catch (Exception _) {
       throw new IllegalArgumentException("Invalid yearMonth format: " + yearMonthStr);
     }
 
@@ -298,7 +305,7 @@ public class DashboardService {
   public DashboardSummaryDTO resetMonthlyBudget(String yearMonthStr) {
     try {
       YearMonth.parse(yearMonthStr);
-    } catch (Exception e) {
+    } catch (Exception _) {
       throw new IllegalArgumentException("Invalid yearMonth format: " + yearMonthStr);
     }
 
@@ -324,7 +331,44 @@ public class DashboardService {
     return getSummary(yearMonthStr);
   }
 
-  private Integer getPercentageForCategory(Integer vida, Integer ocio, Integer inversion, ExpenseCategory category) {
+  public MonthlyTrendsDTO getMonthlyTrends(Integer months, String endYearMonthStr) {
+    int monthsSize = MonthlyTrendCalculator.resolveMonthsSize(months, DEFAULT_TREND_MONTHS, MAX_TREND_MONTHS);
+
+    YearMonth currentMonth = YearMonth.now(ZoneId.systemDefault());
+    YearMonth endYearMonth = MonthlyTrendCalculator.parseYearMonthOrDefault(endYearMonthStr, currentMonth);
+    YearMonth startYearMonth = endYearMonth.minusMonths(monthsSize - 1L);
+
+    List<String> yearMonths = MonthlyTrendCalculator.buildYearMonthRange(startYearMonth, monthsSize);
+    TrendData data = loadTrendData(yearMonths, startYearMonth, endYearMonth);
+
+    List<MonthlyTrendDTO> series = yearMonths.stream()
+        .map(ym -> MonthlyTrendCalculator.buildMonthlyTrend(ym, currentMonth, data))
+        .toList();
+
+    return new MonthlyTrendsDTO(
+        monthsSize
+        ,startYearMonth.toString()
+        ,endYearMonth.toString()
+        ,series
+    );
+  }
+
+  private TrendData loadTrendData(List<String> yearMonths, YearMonth start, YearMonth end) {
+    LocalDateTime rangeStart = start.atDay(1).atStartOfDay();
+    LocalDateTime rangeEnd = end.atEndOfMonth().atTime(23, 59, 59, 999999999);
+
+    Optional<BudgetConfig> globalConfig = budgetConfigRepository.findAll().stream()
+        .findFirst()
+        .filter(gc -> gc.getTotalAmount() != null);
+
+    return new TrendData(
+        MonthlyTrendCalculator.indexConfigsByMonth(monthlyBudgetConfigRepository.findByYearMonthIn(yearMonths)),
+        MonthlyTrendCalculator.groupFixedByMonth(monthlyFixedExpenseRepository.findByYearMonthIn(yearMonths)),
+        MonthlyTrendCalculator.groupExpensesByMonth(expenseRepository.findByCreatedAtBetween(rangeStart, rangeEnd)),
+        globalConfig);
+  }
+
+  private static Integer percentageFor(ExpenseCategory category, Integer vida, Integer ocio, Integer inversion) {
     return switch (category) {
       case VIDA -> Optional.ofNullable(vida).orElse(0);
       case OCIO -> Optional.ofNullable(ocio).orElse(0);
