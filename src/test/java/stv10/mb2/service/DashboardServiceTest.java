@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -16,6 +20,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -27,9 +32,12 @@ import stv10.mb2.model.BudgetConfig;
 import stv10.mb2.model.Expense;
 import stv10.mb2.model.ExpenseCategory;
 import stv10.mb2.model.MonthlyBudgetConfig;
+import stv10.mb2.model.FixedExpense;
 import stv10.mb2.model.MonthlyFixedExpense;
+import stv10.mb2.model.User;
 import stv10.mb2.repository.BudgetConfigRepository;
 import stv10.mb2.repository.ExpenseRepository;
+import stv10.mb2.repository.FixedExpenseRepository;
 import stv10.mb2.repository.MonthlyBudgetConfigRepository;
 import stv10.mb2.repository.MonthlyFixedExpenseRepository;
 
@@ -48,13 +56,29 @@ class DashboardServiceTest {
   @Mock
   private MonthlyFixedExpenseRepository monthlyFixedExpenseRepository;
 
+  @Mock
+  private FixedExpenseRepository fixedExpenseRepository;
+
+  @Mock
+  private ExpenseService expenseService;
+
+  @Mock
+  private CurrentUserService currentUserService;
+
   @InjectMocks
   private DashboardService dashboardService;
 
+  private User user;
+  private UUID userId;
   private BudgetConfig globalConfig;
 
   @BeforeEach
   void setUp() {
+    userId = UUID.randomUUID();
+    user = new User();
+    user.setId(userId);
+    lenient().when(currentUserService.getCurrentUser()).thenReturn(user);
+    lenient().when(currentUserService.getCurrentUserId()).thenReturn(userId);
     globalConfig = new BudgetConfig();
     globalConfig.setId(UUID.randomUUID());
     globalConfig.setTotalAmount(new BigDecimal("1000.00"));
@@ -87,11 +111,11 @@ class DashboardServiceTest {
       List<MonthlyBudgetConfig> configs,
       List<MonthlyFixedExpense> fixed,
       List<Expense> expenses) {
-    when(monthlyBudgetConfigRepository.findByYearMonthIn(any(Collection.class))).thenReturn(configs);
-    when(monthlyFixedExpenseRepository.findByYearMonthIn(any(Collection.class))).thenReturn(fixed);
-    when(expenseRepository.findByCreatedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class)))
+    when(monthlyBudgetConfigRepository.findByUserIdAndYearMonthIn(eq(userId), any(Collection.class))).thenReturn(configs);
+    when(monthlyFixedExpenseRepository.findByUserIdAndYearMonthIn(eq(userId), any(Collection.class))).thenReturn(fixed);
+    when(expenseRepository.findByUserIdAndCreatedAtBetween(eq(userId), any(LocalDateTime.class), any(LocalDateTime.class)))
         .thenReturn(expenses);
-    when(budgetConfigRepository.findAll()).thenReturn(List.of(globalConfig));
+    when(budgetConfigRepository.findByUserId(userId)).thenReturn(java.util.Optional.of(globalConfig));
   }
 
   @Test
@@ -200,5 +224,39 @@ class DashboardServiceTest {
     assertEquals(0, new BigDecimal("70.00").compareTo(ocio.unpaidFixed()));
     assertEquals(0, new BigDecimal("350.00").compareTo(ocio.spent()));
     assertEquals(0, new BigDecimal("-50.00").compareTo(ocio.difference()));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void generateMonthlyExpenses_SetsCurrentUserOnSnapshotAndCopiesFromUserTemplates() {
+    FixedExpense template = new FixedExpense();
+    template.setId(UUID.randomUUID());
+    template.setDescription("Rent");
+    template.setAmount(new BigDecimal("300.00"));
+    template.setCategory(ExpenseCategory.VIDA);
+    template.setDueDay(5);
+
+    when(budgetConfigRepository.findByUserId(userId)).thenReturn(java.util.Optional.of(globalConfig));
+    when(fixedExpenseRepository.findAllByUserId(userId)).thenReturn(List.of(template));
+
+    dashboardService.generateMonthlyExpenses("2026-08");
+
+    ArgumentCaptor<MonthlyBudgetConfig> snapshotCaptor = ArgumentCaptor.forClass(MonthlyBudgetConfig.class);
+    verify(monthlyBudgetConfigRepository).save(snapshotCaptor.capture());
+    assertSame(user, snapshotCaptor.getValue().getUser());
+
+    ArgumentCaptor<List<MonthlyFixedExpense>> copiesCaptor = ArgumentCaptor.forClass(List.class);
+    verify(monthlyFixedExpenseRepository).saveAll(copiesCaptor.capture());
+    assertEquals(1, copiesCaptor.getValue().size());
+    assertSame(user, copiesCaptor.getValue().getFirst().getUser());
+    assertEquals("Rent", copiesCaptor.getValue().getFirst().getDescription());
+  }
+
+  @Test
+  void generateMonthlyExpenses_AlreadyGeneratedForUser_Throws() {
+    when(monthlyFixedExpenseRepository.existsByUserIdAndYearMonth(userId, "2026-08")).thenReturn(true);
+
+    org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+        () -> dashboardService.generateMonthlyExpenses("2026-08"));
   }
 }

@@ -11,6 +11,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +29,7 @@ import stv10.mb2.model.ExpenseCategory;
 import stv10.mb2.model.FixedExpense;
 import stv10.mb2.model.MonthlyBudgetConfig;
 import stv10.mb2.model.MonthlyFixedExpense;
+import stv10.mb2.model.User;
 import stv10.mb2.repository.BudgetConfigRepository;
 import stv10.mb2.repository.ExpenseRepository;
 import stv10.mb2.repository.FixedExpenseRepository;
@@ -48,8 +50,13 @@ public class DashboardService {
   private final ExpenseRepository expenseRepository;
   private final MonthlyFixedExpenseRepository monthlyFixedExpenseRepository;
   private final ExpenseService expenseService;
+  private final CurrentUserService currentUserService;
 
   public DashboardSummaryDTO getSummary(String yearMonthStr) {
+    return getSummary(currentUserService.getCurrentUserId(), yearMonthStr);
+  }
+
+  private DashboardSummaryDTO getSummary(UUID userId, String yearMonthStr) {
     YearMonth yearMonth;
     try {
       yearMonth = (yearMonthStr != null && !yearMonthStr.trim().isEmpty())
@@ -62,8 +69,8 @@ public class DashboardService {
     final YearMonth finalYearMonth = yearMonth;
 
     // Resolve budget config: monthly specific if present, else fallback to global
-    Optional<MonthlyBudgetConfig> monthlyConfigOpt = monthlyBudgetConfigRepository.findByYearMonth(finalYearMonthStr);
-    Optional<BudgetConfig> globalConfigOpt = budgetConfigRepository.findAll().stream().findFirst();
+    Optional<MonthlyBudgetConfig> monthlyConfigOpt = monthlyBudgetConfigRepository.findByUserIdAndYearMonth(userId, finalYearMonthStr);
+    Optional<BudgetConfig> globalConfigOpt = budgetConfigRepository.findByUserId(userId);
 
     BigDecimal totalBudget;
     Integer vidaPct;
@@ -104,17 +111,17 @@ public class DashboardService {
         .isCustom(isCustom)
         .build();
 
-    boolean isGenerated = monthlyFixedExpenseRepository.existsByYearMonth(finalYearMonthStr);
+    boolean isGenerated = monthlyFixedExpenseRepository.existsByUserIdAndYearMonth(userId, finalYearMonthStr);
 
     List<MonthlyFixedExpense> fixedExpenses = monthlyFixedExpenseRepository
-        .findByYearMonth(finalYearMonthStr).stream()
+        .findByUserIdAndYearMonth(userId, finalYearMonthStr).stream()
         .sorted(Comparator.comparing(MonthlyFixedExpense::getDueDay,
             Comparator.nullsLast(Comparator.naturalOrder())))
         .toList();
 
     LocalDateTime start = finalYearMonth.atDay(1).atStartOfDay();
     LocalDateTime end = finalYearMonth.atEndOfMonth().atTime(23, 59, 59, 999999999);
-    List<Expense> expenses = expenseRepository.findByCreatedAtBetween(start, end);
+    List<Expense> expenses = expenseRepository.findByUserIdAndCreatedAtBetween(userId, start, end);
 
     List<MonthlyFixedExpenseDTO> monthlyFixedExpenses = new ArrayList<>();
     for (MonthlyFixedExpense fe : fixedExpenses) {
@@ -195,16 +202,20 @@ public class DashboardService {
       throw new IllegalArgumentException("Invalid yearMonth format: " + yearMonthStr);
     }
 
-    if (monthlyFixedExpenseRepository.existsByYearMonth(yearMonthStr)) {
+    User user = currentUserService.getCurrentUser();
+    UUID userId = user.getId();
+
+    if (monthlyFixedExpenseRepository.existsByUserIdAndYearMonth(userId, yearMonthStr)) {
       throw new IllegalStateException("Fixed expenses already generated for month " + yearMonthStr);
     }
 
     // Snapshot budget config from global config if not already customized for this month
-    if (!monthlyBudgetConfigRepository.existsByYearMonth(yearMonthStr)) {
-      budgetConfigRepository.findAll().stream().findFirst()
+    if (!monthlyBudgetConfigRepository.existsByUserIdAndYearMonth(userId, yearMonthStr)) {
+      budgetConfigRepository.findByUserId(userId)
           .filter(config -> config.getTotalAmount() != null)
           .ifPresent(config -> {
             MonthlyBudgetConfig snapshot = MonthlyBudgetConfig.builder()
+                .user(user)
                 .yearMonth(yearMonthStr)
                 .totalAmount(config.getTotalAmount())
                 .vidaPercentage(Optional.ofNullable(config.getVidaPercentage()).orElse(0))
@@ -215,9 +226,10 @@ public class DashboardService {
           });
     }
 
-    List<FixedExpense> templates = fixedExpenseRepository.findAll();
+    List<FixedExpense> templates = fixedExpenseRepository.findAllByUserId(userId);
     List<MonthlyFixedExpense> instances = templates.stream()
         .map(t -> MonthlyFixedExpense.builder()
+            .user(user)
             .yearMonth(yearMonthStr)
             .description(t.getDescription())
             .amount(t.getAmount())
@@ -228,7 +240,7 @@ public class DashboardService {
         .toList();
 
     monthlyFixedExpenseRepository.saveAll(instances);
-    return getSummary(yearMonthStr);
+    return getSummary(userId, yearMonthStr);
   }
 
   @Transactional
@@ -239,11 +251,14 @@ public class DashboardService {
       throw new IllegalArgumentException("Invalid yearMonth format: " + yearMonthStr);
     }
 
-    List<MonthlyFixedExpense> existingFixedExpenses = monthlyFixedExpenseRepository.findByYearMonth(yearMonthStr);
+    User user = currentUserService.getCurrentUser();
+    UUID userId = user.getId();
+
+    List<MonthlyFixedExpense> existingFixedExpenses = monthlyFixedExpenseRepository.findByUserIdAndYearMonth(userId, yearMonthStr);
 
     // Delete any Expense linked to these monthly fixed expenses (which restores account balance)
     for (MonthlyFixedExpense fe : existingFixedExpenses) {
-      List<Expense> linkedExpenses = expenseRepository.findByFixedExpenseId(fe.getId());
+      List<Expense> linkedExpenses = expenseRepository.findByUserIdAndFixedExpenseId(userId, fe.getId());
       for (Expense exp : linkedExpenses) {
         expenseService.deleteExpense(exp.getId());
       }
@@ -253,9 +268,10 @@ public class DashboardService {
     monthlyFixedExpenseRepository.deleteAll(existingFixedExpenses);
 
     // Re-create from templates (preserve month's custom budget)
-    List<FixedExpense> templates = fixedExpenseRepository.findAll();
+    List<FixedExpense> templates = fixedExpenseRepository.findAllByUserId(userId);
     List<MonthlyFixedExpense> instances = templates.stream()
         .map(t -> MonthlyFixedExpense.builder()
+            .user(user)
             .yearMonth(yearMonthStr)
             .description(t.getDescription())
             .amount(t.getAmount())
@@ -266,7 +282,7 @@ public class DashboardService {
         .toList();
 
     monthlyFixedExpenseRepository.saveAll(instances);
-    return getSummary(yearMonthStr);
+    return getSummary(userId, yearMonthStr);
   }
 
   @Transactional
@@ -289,8 +305,11 @@ public class DashboardService {
       throw new IllegalArgumentException("Sum of percentages must equal 100%");
     }
 
-    MonthlyBudgetConfig mbc = monthlyBudgetConfigRepository.findByYearMonth(yearMonthStr)
-        .orElseGet(() -> MonthlyBudgetConfig.builder().yearMonth(yearMonthStr).build());
+    User user = currentUserService.getCurrentUser();
+    UUID userId = user.getId();
+
+    MonthlyBudgetConfig mbc = monthlyBudgetConfigRepository.findByUserIdAndYearMonth(userId, yearMonthStr)
+        .orElseGet(() -> MonthlyBudgetConfig.builder().user(user).yearMonth(yearMonthStr).build());
 
     mbc.setTotalAmount(dto.getTotalAmount());
     mbc.setVidaPercentage(vida);
@@ -298,7 +317,7 @@ public class DashboardService {
     mbc.setInversionPercentage(inversion);
 
     monthlyBudgetConfigRepository.save(mbc);
-    return getSummary(yearMonthStr);
+    return getSummary(userId, yearMonthStr);
   }
 
   @Transactional
@@ -309,15 +328,19 @@ public class DashboardService {
       throw new IllegalArgumentException("Invalid yearMonth format: " + yearMonthStr);
     }
 
-    monthlyBudgetConfigRepository.findByYearMonth(yearMonthStr)
+    User user = currentUserService.getCurrentUser();
+    UUID userId = user.getId();
+
+    monthlyBudgetConfigRepository.findByUserIdAndYearMonth(userId, yearMonthStr)
         .ifPresent(monthlyBudgetConfigRepository::delete);
 
     // If the month is already generated, re-snapshot from the current global template
-    if (monthlyFixedExpenseRepository.existsByYearMonth(yearMonthStr)) {
-      budgetConfigRepository.findAll().stream().findFirst()
+    if (monthlyFixedExpenseRepository.existsByUserIdAndYearMonth(userId, yearMonthStr)) {
+      budgetConfigRepository.findByUserId(userId)
           .filter(config -> config.getTotalAmount() != null)
           .ifPresent(config -> {
             MonthlyBudgetConfig snapshot = MonthlyBudgetConfig.builder()
+                .user(user)
                 .yearMonth(yearMonthStr)
                 .totalAmount(config.getTotalAmount())
                 .vidaPercentage(Optional.ofNullable(config.getVidaPercentage()).orElse(0))
@@ -328,7 +351,7 @@ public class DashboardService {
           });
     }
 
-    return getSummary(yearMonthStr);
+    return getSummary(userId, yearMonthStr);
   }
 
   public MonthlyTrendsDTO getMonthlyTrends(Integer months, String endYearMonthStr) {
@@ -339,7 +362,7 @@ public class DashboardService {
     YearMonth startYearMonth = endYearMonth.minusMonths(monthsSize - 1L);
 
     List<String> yearMonths = MonthlyTrendCalculator.buildYearMonthRange(startYearMonth, monthsSize);
-    TrendData data = loadTrendData(yearMonths, startYearMonth, endYearMonth);
+    TrendData data = loadTrendData(currentUserService.getCurrentUserId(), yearMonths, startYearMonth, endYearMonth);
 
     List<MonthlyTrendDTO> series = yearMonths.stream()
         .map(ym -> MonthlyTrendCalculator.buildMonthlyTrend(ym, currentMonth, data))
@@ -353,18 +376,17 @@ public class DashboardService {
     );
   }
 
-  private TrendData loadTrendData(List<String> yearMonths, YearMonth start, YearMonth end) {
+  private TrendData loadTrendData(UUID userId, List<String> yearMonths, YearMonth start, YearMonth end) {
     LocalDateTime rangeStart = start.atDay(1).atStartOfDay();
     LocalDateTime rangeEnd = end.atEndOfMonth().atTime(23, 59, 59, 999999999);
 
-    Optional<BudgetConfig> globalConfig = budgetConfigRepository.findAll().stream()
-        .findFirst()
+    Optional<BudgetConfig> globalConfig = budgetConfigRepository.findByUserId(userId)
         .filter(gc -> gc.getTotalAmount() != null);
 
     return new TrendData(
-        MonthlyTrendCalculator.indexConfigsByMonth(monthlyBudgetConfigRepository.findByYearMonthIn(yearMonths)),
-        MonthlyTrendCalculator.groupFixedByMonth(monthlyFixedExpenseRepository.findByYearMonthIn(yearMonths)),
-        MonthlyTrendCalculator.groupExpensesByMonth(expenseRepository.findByCreatedAtBetween(rangeStart, rangeEnd)),
+        MonthlyTrendCalculator.indexConfigsByMonth(monthlyBudgetConfigRepository.findByUserIdAndYearMonthIn(userId, yearMonths)),
+        MonthlyTrendCalculator.groupFixedByMonth(monthlyFixedExpenseRepository.findByUserIdAndYearMonthIn(userId, yearMonths)),
+        MonthlyTrendCalculator.groupExpensesByMonth(expenseRepository.findByUserIdAndCreatedAtBetween(userId, rangeStart, rangeEnd)),
         globalConfig);
   }
 

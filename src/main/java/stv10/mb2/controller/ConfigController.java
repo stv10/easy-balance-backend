@@ -4,31 +4,22 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 import stv10.mb2.dto.UpdateBudgetConfigDTO;
 import stv10.mb2.model.BudgetConfig;
-import stv10.mb2.repository.BudgetConfigRepository;
+import stv10.mb2.service.BudgetConfigService;
 
 @RestController
 @RequestMapping("/api/config")
 @RequiredArgsConstructor
 public class ConfigController {
 
-    private final BudgetConfigRepository repository;
+  private final BudgetConfigService budgetConfigService;
 
-    @GetMapping
-    public BudgetConfig getConfig() {
-        return repository.findAll().stream()
-                .findFirst()
-                .orElseGet(BudgetConfig::new);
-    }
+  @GetMapping
+  public BudgetConfig getConfig() {
+    return budgetConfigService.getConfig();
+  }
 
-    @PutMapping
-    public BudgetConfig updateConfig(@RequestBody UpdateBudgetConfigDTO dto) {
-        BudgetConfig config = repository.findAll().stream()
-                .findFirst()
-                .orElseGet(BudgetConfig::new);
-        config.setTotalAmount(dto.totalAmount());
-        config.setVidaPercentage(dto.vidaPercentage());
-        config.setOcioPercentage(dto.ocioPercentage());
-        config.setInversionPercentage(dto.inversionPercentage());
-        return repository.save(config);
-    }
+  @PutMapping
+  public BudgetConfig updateConfig(@RequestBody UpdateBudgetConfigDTO dto) {
+    return budgetConfigService.updateConfig(dto);
+  }
 }

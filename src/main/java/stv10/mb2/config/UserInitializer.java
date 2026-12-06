@@ -3,10 +3,12 @@ package stv10.mb2.config;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.time.LocalDateTime;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import stv10.mb2.model.Role;
 import stv10.mb2.model.User;
 import stv10.mb2.repository.UserRepository;
 
@@ -32,6 +34,10 @@ public class UserInitializer implements CommandLineRunner {
             User user = new User();
             user.setUsername(adminUsername);
             user.setPassword(passwordEncoder.encode(adminPassword));
+            user.setRole(Role.ADMIN);
+            user.setEnabled(true);
+            user.setEmailAlertsEnabled(true);
+            user.setCreatedAt(LocalDateTime.now());
             userRepository.save(user);
             log.info("Default admin user created successfully with username: {}", adminUsername);
         } else {

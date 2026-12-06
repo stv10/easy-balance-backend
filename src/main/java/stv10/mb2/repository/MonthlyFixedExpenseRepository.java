@@ -10,10 +10,9 @@ import java.util.List;
 import java.util.UUID;
 
 public interface MonthlyFixedExpenseRepository extends JpaRepository<MonthlyFixedExpense, UUID> {
-    List<MonthlyFixedExpense> findByYearMonth(String yearMonth);
-    List<MonthlyFixedExpense> findByYearMonthIn(Collection<String> yearMonths);
-    boolean existsByYearMonth(String yearMonth);
-    void deleteByYearMonth(String yearMonth);
+    List<MonthlyFixedExpense> findByUserIdAndYearMonth(UUID userId, String yearMonth);
+    List<MonthlyFixedExpense> findByUserIdAndYearMonthIn(UUID userId, Collection<String> yearMonths);
+    boolean existsByUserIdAndYearMonth(UUID userId, String yearMonth);
 
     @Modifying
     @Query("UPDATE MonthlyFixedExpense mfe SET mfe.tag = null WHERE mfe.tag.id = :tagId")

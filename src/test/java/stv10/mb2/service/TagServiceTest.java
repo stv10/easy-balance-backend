@@ -2,6 +2,7 @@ package stv10.mb2.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Sort;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
@@ -9,6 +10,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import stv10.mb2.dto.CreateTagDTO;
 import stv10.mb2.dto.UpdateTagDTO;
+import stv10.mb2.exception.ResourceNotFoundException;
 import stv10.mb2.model.Tag;
 import stv10.mb2.repository.ExpenseRepository;
 import stv10.mb2.repository.FixedExpenseRepository;
@@ -18,6 +20,8 @@ import stv10.mb2.service.tag.CreateTagService;
 import stv10.mb2.service.tag.TagService;
 import stv10.mb2.service.tag.UpdateTagService;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -46,13 +50,19 @@ class TagServiceTest {
   @Mock
   private UpdateTagService updateTagService;
 
+  @Mock
+  private CurrentUserService currentUserService;
+
   @InjectMocks
   private TagService tagService;
 
+  private UUID userId;
   private UUID tagId;
 
   @BeforeEach
   void setUp() {
+    userId = UUID.randomUUID();
+    lenient().when(currentUserService.getCurrentUserId()).thenReturn(userId);
     tagId = UUID.randomUUID();
   }
 
@@ -91,22 +101,35 @@ class TagServiceTest {
   }
 
   @Test
+  void getAllTags_ReturnsOnlyCurrentUserTagsSortedByName() {
+    Tag tag = Tag.builder().id(tagId).name("A").build();
+    when(tagRepository.findAllByUserId(eq(userId), any(Sort.class))).thenReturn(List.of(tag));
+
+    List<Tag> tags = tagService.getAllTags();
+
+    assertEquals(List.of(tag), tags);
+    verify(tagRepository).findAllByUserId(userId, Sort.by(Sort.Direction.ASC, "name"));
+  }
+
+  @Test
   void deleteTag_UnlinksAndDeletes() {
-    when(tagRepository.existsById(tagId)).thenReturn(true);
+    Tag tag = Tag.builder().id(tagId).name("A").build();
+    when(tagRepository.findByIdAndUserId(tagId, userId)).thenReturn(Optional.of(tag));
 
     tagService.deleteTag(tagId);
 
     verify(expenseRepository).unlinkTag(tagId);
     verify(fixedExpenseRepository).unlinkTag(tagId);
     verify(monthlyFixedExpenseRepository).unlinkTag(tagId);
-    verify(tagRepository).deleteById(tagId);
+    verify(tagRepository).delete(tag);
   }
 
   @Test
-  void deleteTag_ThrowsException_WhenNotFound() {
-    when(tagRepository.existsById(tagId)).thenReturn(false);
+  void deleteTag_ThrowsNotFound_WhenMissingOrOwnedByAnotherUser() {
+    when(tagRepository.findByIdAndUserId(tagId, userId)).thenReturn(Optional.empty());
 
-    assertThrows(IllegalArgumentException.class, () -> tagService.deleteTag(tagId));
-    verify(tagRepository, never()).deleteById(any());
+    assertThrows(ResourceNotFoundException.class, () -> tagService.deleteTag(tagId));
+    verify(tagRepository, never()).delete(any());
+    verifyNoInteractions(expenseRepository, fixedExpenseRepository, monthlyFixedExpenseRepository);
   }
 }

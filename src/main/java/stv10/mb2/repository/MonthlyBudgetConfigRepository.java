@@ -11,8 +11,9 @@ import java.util.UUID;
 
 @Repository
 public interface MonthlyBudgetConfigRepository extends JpaRepository<MonthlyBudgetConfig, UUID> {
-    Optional<MonthlyBudgetConfig> findByYearMonth(String yearMonth);
-    List<MonthlyBudgetConfig> findByYearMonthIn(Collection<String> yearMonths);
-    boolean existsByYearMonth(String yearMonth);
-    void deleteByYearMonth(String yearMonth);
+    Optional<MonthlyBudgetConfig> findByUserIdAndYearMonth(UUID userId, String yearMonth);
+
+    List<MonthlyBudgetConfig> findByUserIdAndYearMonthIn(UUID userId, Collection<String> yearMonths);
+
+    boolean existsByUserIdAndYearMonth(UUID userId, String yearMonth);
 }
