@@ -119,10 +119,9 @@ public class ExpenseService {
             BigDecimal newAmount = getAmountFromNullable(dto.amount());
             UUID newAccountId = dto.accountId();
 
-            tryUpdateSameAccountAmount(newAmount, oldAmount, oldAccountId, newAccountId, userId);
+            // Refund the old amount, then charge the new one. Also correct when the account is unchanged.
             tryAddAmountToAccount(oldAccountId, oldAmount, userId);
             trySubtractAmountToAccount(newAccountId, newAmount, userId);
-
 
             expense.setDescription(dto.description());
             expense.setAmount(newAmount);
@@ -173,17 +172,6 @@ public class ExpenseService {
         oldAccount.setBalance(oldAccount.getBalance().subtract(amount));
         accountRepository.save(oldAccount);
       }
-  }
-
-  private void tryUpdateSameAccountAmount(BigDecimal newAmount, BigDecimal oldAmount, UUID oldAccountId, UUID newAccountId, UUID userId) {
-    if (oldAccountId != null && oldAccountId.equals(newAccountId)) {
-      BigDecimal difference = newAmount.subtract(oldAmount);
-      if (difference.compareTo(BigDecimal.ZERO) != 0) {
-        Account account = loadAccount(oldAccountId, userId);
-        account.setBalance(account.getBalance().subtract(difference));
-        accountRepository.save(account);
-      }
-    }
   }
 
     public List<Expense> getAllExpenses() {

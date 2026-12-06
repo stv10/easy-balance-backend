@@ -235,6 +235,40 @@ class ExpenseServiceTest {
     }
 
     @Test
+    void updateExpenses_SameAccount_AppliesAmountDifferenceOnce() {
+        UUID accountId = UUID.randomUUID();
+        stv10.mb2.model.Account account = new stv10.mb2.model.Account();
+        account.setId(accountId);
+        account.setBalance(new BigDecimal("1000.00"));
+
+        UUID expenseId = UUID.randomUUID();
+        Expense existingExpense = new Expense();
+        existingExpense.setId(expenseId);
+        existingExpense.setAmount(new BigDecimal("100.00"));
+        existingExpense.setAccountId(accountId);
+
+        when(expenseRepository.findByIdAndUserId(expenseId, userId)).thenReturn(Optional.of(existingExpense));
+        when(accountRepository.findByIdAndUserId(accountId, userId)).thenReturn(Optional.of(account));
+        when(expenseRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        stv10.mb2.dto.UpdateExpenseDTO updateDto = new stv10.mb2.dto.UpdateExpenseDTO(
+                expenseId,
+                "Same account",
+                new BigDecimal("150.00"),
+                ExpenseCategory.OCIO,
+                LocalDateTime.now(),
+                accountId,
+                null,
+                null
+        );
+
+        expenseService.updateExpenses(List.of(updateDto));
+
+        // 1000 + 100 (refund old) - 150 (charge new) = 950
+        assertEquals(new BigDecimal("950.00"), account.getBalance());
+    }
+
+    @Test
     void createExpenses_SetsCurrentUserOnExpense() {
         when(expenseRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
