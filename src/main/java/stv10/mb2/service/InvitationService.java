@@ -28,7 +28,6 @@ import java.util.Base64;
 public class InvitationService {
 
   public static final Duration INVITATION_VALIDITY = Duration.ofDays(7);
-  static final int MIN_PASSWORD_LENGTH = 4;
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -53,8 +52,8 @@ public class InvitationService {
       throw new IllegalArgumentException("El nombre de usuario es obligatorio");
     }
     String password = request.password();
-    if (password == null || password.length() < MIN_PASSWORD_LENGTH) {
-      throw new IllegalArgumentException("La contraseña debe tener al menos " + MIN_PASSWORD_LENGTH + " caracteres");
+    if (password == null || password.length() < PasswordPolicy.MIN_LENGTH) {
+      throw new IllegalArgumentException("La contraseña debe tener al menos " + PasswordPolicy.MIN_LENGTH + " caracteres");
     }
     if (userRepository.existsByUsernameIgnoreCase(username)) {
       throw new ConflictException("El nombre de usuario ya está en uso");

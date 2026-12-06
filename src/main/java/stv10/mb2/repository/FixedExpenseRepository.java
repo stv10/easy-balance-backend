@@ -15,8 +15,9 @@ public interface FixedExpenseRepository extends JpaRepository<FixedExpense, UUID
 
     Optional<FixedExpense> findByIdAndUserId(UUID id, UUID userId);
 
-    // Intentionally global: used by the daily email alert job, which runs outside a request.
-    List<FixedExpense> findByDueDay(Integer dueDay);
+    // Intentionally cross-user: used by the daily email alert job, which runs outside a request.
+    @Query("SELECT fe FROM FixedExpense fe JOIN FETCH fe.user u WHERE fe.dueDay = :dueDay AND u.enabled = true AND u.emailAlertsEnabled = true AND u.email IS NOT NULL")
+    List<FixedExpense> findByDueDayWithActiveEmailAlerts(@Param("dueDay") int dueDay);
 
     @Modifying
     @Query("UPDATE FixedExpense fe SET fe.tag = null WHERE fe.tag.id = :tagId")

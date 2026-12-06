@@ -97,7 +97,6 @@ spring:
 
 resend:
   apiKey: "re_YOUR_RESEND_KEY"
-  toEmail: "dev@example.com"
   fromEmail: "onboarding@resend.dev"
 
 jwt:
@@ -137,7 +136,6 @@ When running in production (such as **Dokploy**, Kubernetes, or Docker on a VPS)
 | `ADMIN_PASSWORD` | Yes | Initial administrator password (seeded if DB is empty). | `your_secure_admin_password` |
 | `CORS_ALLOWED_ORIGINS` | Yes | Allowed frontend origin URLs for CORS (comma-separated). | `https://mybalance.example.com` |
 | `RESEND_API_KEY` | Yes | API Key from Resend email service. | `re_123456789ABC` |
-| `RESEND_TO_EMAIL` | Yes | Destination email address for alert notifications. | `alerts@example.com` |
 | `RESEND_FROM_EMAIL` | Yes | Verified sender email configured in Resend. | `onboarding@resend.dev` |
 
 ---
@@ -163,7 +161,6 @@ docker run -d -p 8080:8080 \
   -e ADMIN_PASSWORD=your_secure_password \
   -e CORS_ALLOWED_ORIGINS=http://localhost:5173 \
   -e RESEND_API_KEY=re_your_api_key \
-  -e RESEND_TO_EMAIL=alerts@example.com \
   -e RESEND_FROM_EMAIL=onboarding@resend.dev \
   ghcr.io/stv10/easy-balance-backend:latest
 ```

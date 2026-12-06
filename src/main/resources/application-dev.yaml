@@ -10,7 +10,6 @@ spring:
 
 resend:
   apiKey: ${RESEND_API_KEY}
-  toEmail: ${RESEND_TO_EMAIL}
   fromEmail: ${RESEND_FROM_EMAIL}
 
 jwt:

@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
+import stv10.mb2.exception.AccountDisabledException;
 import stv10.mb2.exception.ConflictException;
 import stv10.mb2.exception.InvitationGoneException;
 import stv10.mb2.exception.ResourceNotFoundException;
@@ -65,6 +66,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvitationGoneException.class)
     public ResponseEntity<Map<String, String>> handleInvitationGone(InvitationGoneException ex) {
         return ResponseEntity.status(HttpStatus.GONE)
+                .body(Map.of(ERROR, ex.getMessage()));
+    }
+
+    @ExceptionHandler(AccountDisabledException.class)
+    public ResponseEntity<Map<String, String>> handleAccountDisabled(AccountDisabledException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(Map.of(ERROR, ex.getMessage()));
     }
 

@@ -8,12 +8,17 @@ import org.springframework.stereotype.Repository;
 import stv10.mb2.model.UserInvitation;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface UserInvitationRepository extends JpaRepository<UserInvitation, UUID> {
   Optional<UserInvitation> findByToken(String token);
+
+  List<UserInvitation> findAllByUsedAtIsNullOrderByCreatedAtDesc();
+
+  List<UserInvitation> findAllByEmailIgnoreCaseAndUsedAtIsNull(String email);
 
   /** Atomically claims an invitation; returns 0 if it was already used or has expired. */
   @Modifying(clearAutomatically = true)

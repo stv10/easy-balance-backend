@@ -20,7 +20,6 @@ spring:
 # Resend Email Service Configuration
 resend:
   apiKey: "re_YOUR_RESEND_API_KEY_HERE"
-  toEmail: "your-email@example.com"
   fromEmail: "onboarding@resend.dev"
 
 # JWT Authentication
