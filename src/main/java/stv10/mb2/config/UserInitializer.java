@@ -27,6 +27,9 @@ public class UserInitializer implements CommandLineRunner {
     @Value("${admin.password:admin}")
     private String adminPassword;
 
+    @Value("${admin.email:}")
+    private String adminEmail;
+
     @Override
     public void run(String... args) {
         if (userRepository.count() == 0) {
@@ -34,6 +37,9 @@ public class UserInitializer implements CommandLineRunner {
             User user = new User();
             user.setUsername(adminUsername);
             user.setPassword(passwordEncoder.encode(adminPassword));
+            if (adminEmail != null && !adminEmail.isBlank()) {
+                user.setEmail(adminEmail.trim());
+            }
             user.setRole(Role.ADMIN);
             user.setEnabled(true);
             user.setEmailAlertsEnabled(true);

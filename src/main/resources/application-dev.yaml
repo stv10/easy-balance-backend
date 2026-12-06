@@ -18,8 +18,12 @@ jwt:
   expiration: ${JWT_EXPIRATION:86400000}
 
 admin:
+  email: ${ADMIN_EMAIL:}
   username: ${ADMIN_USERNAME}
   password: ${ADMIN_PASSWORD}
 
 cors:
   allowed-origins: ${CORS_ALLOWED_ORIGINS}
+
+app:
+  frontend-url: ${APP_FRONTEND_URL:http://localhost:5173}

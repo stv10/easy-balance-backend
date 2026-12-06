@@ -24,6 +24,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import stv10.mb2.repository.AccountRepository;
 import stv10.mb2.repository.ExpenseRepository;
+import stv10.mb2.repository.MonthlyFixedExpenseRepository;
 import stv10.mb2.repository.TagRepository;
 
 import java.math.BigDecimal;
@@ -48,6 +49,9 @@ class ExpenseServiceTest {
 
     @Mock
     private TagRepository tagRepository;
+
+    @Mock
+    private MonthlyFixedExpenseRepository monthlyFixedExpenseRepository;
 
     @Mock
     private ExpenseSpecificationBuilder specificationBuilder;
@@ -413,5 +417,30 @@ class ExpenseServiceTest {
 
         assertEquals(1, expenseService.getAllExpenses().size());
         verify(expenseRepository).findAllByUserId(userId);
+    }
+
+    @Test
+    void createExpenses_ForeignFixedExpense_ThrowsNotFound() {
+        UUID foreignFixedId = UUID.randomUUID();
+        when(monthlyFixedExpenseRepository.findByIdAndUserId(foreignFixedId, userId)).thenReturn(Optional.empty());
+        CreateExpenseDTO dto = new CreateExpenseDTO("x", new BigDecimal("10"), ExpenseCategory.VIDA, null, null, null, foreignFixedId);
+
+        assertThrows(ResourceNotFoundException.class, () -> expenseService.createExpenses(List.of(dto)));
+        verify(expenseRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void updateExpenses_ForeignFixedExpense_ThrowsNotFound() {
+        UUID expenseId = UUID.randomUUID();
+        UUID foreignFixedId = UUID.randomUUID();
+        Expense existing = new Expense();
+        existing.setId(expenseId);
+        existing.setAmount(new BigDecimal("5"));
+        when(expenseRepository.findByIdAndUserId(expenseId, userId)).thenReturn(Optional.of(existing));
+        when(monthlyFixedExpenseRepository.findByIdAndUserId(foreignFixedId, userId)).thenReturn(Optional.empty());
+        UpdateExpenseDTO dto = new UpdateExpenseDTO(expenseId, "x", new BigDecimal("10"), ExpenseCategory.VIDA, null, null, null, foreignFixedId);
+
+        assertThrows(ResourceNotFoundException.class, () -> expenseService.updateExpenses(List.of(dto)));
+        verify(expenseRepository, never()).saveAll(any());
     }
 }

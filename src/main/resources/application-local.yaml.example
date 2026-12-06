@@ -30,9 +30,14 @@ jwt:
 
 # Default Admin User Credentials (created on first run if DB is empty)
 admin:
+  email: "admin@example.com"
   username: "admin"
   password: "YOUR_ADMIN_PASSWORD_HERE"
 
 # CORS Configuration
 cors:
   allowed-origins: "http://localhost:5173"
+
+# Public URL of the frontend (used to build invitation links)
+app:
+  frontend-url: "http://localhost:5173"

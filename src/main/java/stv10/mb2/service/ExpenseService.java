@@ -16,6 +16,7 @@ import stv10.mb2.dto.SSPRequest;
 import stv10.mb2.dto.SSPResponse;
 import stv10.mb2.repository.AccountRepository;
 import stv10.mb2.repository.ExpenseRepository;
+import stv10.mb2.repository.MonthlyFixedExpenseRepository;
 import stv10.mb2.strategy.ExpenseSpecificationBuilder;
 
 import stv10.mb2.repository.TagRepository;
@@ -49,9 +50,11 @@ public class ExpenseService {
   public static final String ACCOUNT_NOT_FOUND = "Account not found: ";
   public static final String EXPENSE_NOT_FOUND = "Expense not found: ";
   public static final String TAG_NOT_FOUND = "Tag not found: ";
+  public static final String FIXED_EXPENSE_NOT_FOUND = "Fixed expense not found: ";
   private final ExpenseRepository expenseRepository;
     private final AccountRepository accountRepository;
     private final TagRepository tagRepository;
+    private final MonthlyFixedExpenseRepository monthlyFixedExpenseRepository;
     private final ExpenseSpecificationBuilder specificationBuilder;
     private final CurrentUserService currentUserService;
 
@@ -70,6 +73,7 @@ public class ExpenseService {
         for (CreateExpenseDTO dto : dtos) {
             // Validate ownership of every referenced resource before touching any balance
             Tag tag = resolveTag(dto.tagId(), userId);
+            validateFixedExpense(dto.fixedExpenseId(), userId);
             Account account = dto.accountId() != null ? loadAccount(dto.accountId(), userId) : null;
 
             Expense expense = new Expense();
@@ -109,6 +113,7 @@ public class ExpenseService {
 
             // Validate ownership of every referenced resource before touching any balance
             Tag tag = resolveTag(dto.tagId(), userId);
+            validateFixedExpense(dto.fixedExpenseId(), userId);
             if (dto.accountId() != null) {
                 loadAccount(dto.accountId(), userId);
             }
@@ -148,6 +153,13 @@ public class ExpenseService {
   private Account loadAccount(UUID accountId, UUID userId) {
     return accountRepository.findByIdAndUserId(accountId, userId)
       .orElseThrow(() -> new ResourceNotFoundException(ACCOUNT_NOT_FOUND + accountId));
+  }
+
+  private void validateFixedExpense(UUID fixedExpenseId, UUID userId) {
+    if (fixedExpenseId != null) {
+      monthlyFixedExpenseRepository.findByIdAndUserId(fixedExpenseId, userId)
+        .orElseThrow(() -> new ResourceNotFoundException(FIXED_EXPENSE_NOT_FOUND + fixedExpenseId));
+    }
   }
 
   private Tag resolveTag(UUID tagId, UUID userId) {
@@ -195,7 +207,11 @@ public class ExpenseService {
 
     @Transactional
     public void deleteExpense(UUID id) {
-        UUID userId = currentUserService.getCurrentUserId();
+        deleteExpense(id, currentUserService.getCurrentUserId());
+    }
+
+    @Transactional
+    public void deleteExpense(UUID id, UUID userId) {
         // Missing and foreign expenses are both silently ignored (as before for missing ones)
         expenseRepository.findByIdAndUserId(id, userId).ifPresent(expense -> {
             Optional.ofNullable(expense.getAccountId())

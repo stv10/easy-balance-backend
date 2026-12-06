@@ -260,7 +260,7 @@ public class DashboardService {
     for (MonthlyFixedExpense fe : existingFixedExpenses) {
       List<Expense> linkedExpenses = expenseRepository.findByUserIdAndFixedExpenseId(userId, fe.getId());
       for (Expense exp : linkedExpenses) {
-        expenseService.deleteExpense(exp.getId());
+        expenseService.deleteExpense(exp.getId(), userId);
       }
     }
 
