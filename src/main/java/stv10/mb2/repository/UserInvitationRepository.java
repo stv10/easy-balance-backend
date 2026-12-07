@@ -24,4 +24,9 @@ public interface UserInvitationRepository extends JpaRepository<UserInvitation, 
   @Modifying(clearAutomatically = true)
   @Query("UPDATE UserInvitation i SET i.usedAt = :now WHERE i.id = :id AND i.usedAt IS NULL AND i.expiresAt > :now")
   int markUsedIfUsable(@Param("id") UUID id, @Param("now") LocalDateTime now);
+
+  /** Records the last send attempt (null = failed); a no-op if the invitation was used or deleted. */
+  @Modifying(clearAutomatically = true)
+  @Query("UPDATE UserInvitation i SET i.emailSentAt = :sentAt WHERE i.id = :id AND i.usedAt IS NULL")
+  int updateEmailSentAt(@Param("id") UUID id, @Param("sentAt") LocalDateTime sentAt);
 }

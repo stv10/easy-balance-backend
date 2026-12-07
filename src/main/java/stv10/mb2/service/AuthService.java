@@ -36,7 +36,7 @@ public class AuthService {
           .filter(u -> passwordEncoder.matches(request.password(), u.getPassword()))
           .isPresent();
       if (passwordMatches) {
-        throw new AccountDisabledException("Tu cuenta está desactivada. Contactá al administrador.");
+        throw new AccountDisabledException("Tu cuenta está desactivada. Contacta al administrador.");
       }
       throw new BadCredentialsException("Usuario o contraseña incorrectos");
     }

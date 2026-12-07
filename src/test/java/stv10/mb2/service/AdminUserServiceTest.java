@@ -135,7 +135,7 @@ class AdminUserServiceTest {
     IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
       () -> service.updateUserStatus(admin.getId(), false));
 
-    assertEquals("No podés desactivar tu propio usuario", ex.getMessage());
+    assertEquals("No puedes desactivar tu propio usuario", ex.getMessage());
     verify(userRepository, never()).save(any());
   }
 
@@ -165,7 +165,7 @@ class AdminUserServiceTest {
     IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
       () -> service.deleteUser(admin.getId()));
 
-    assertEquals("No podés eliminar tu propio usuario", ex.getMessage());
+    assertEquals("No puedes eliminar tu propio usuario", ex.getMessage());
     verify(userRepository, never()).delete(any(User.class));
   }
 
@@ -245,7 +245,8 @@ class AdminUserServiceTest {
     assertFalse(result.get(0).expired());
     assertTrue(result.get(1).expired());
     assertEquals("http://app/invite?token=tok-a@x.com", result.get(0).inviteUrl());
-    assertNull(result.get(0).emailSent());
+    assertFalse(result.get(0).emailSent());
+    assertNull(result.get(0).emailSentAt());
   }
 
   @Test
@@ -258,13 +259,14 @@ class AdminUserServiceTest {
     InvitationDTO result = service.createInvitation(new CreateInvitationRequest("  New@X.com "));
 
     ArgumentCaptor<UserInvitation> captor = ArgumentCaptor.forClass(UserInvitation.class);
-    verify(invitationRepository).save(captor.capture());
+    verify(invitationRepository, times(1)).save(captor.capture());
     UserInvitation saved = captor.getValue();
     assertEquals("new@x.com", saved.getEmail());
     assertEquals("newtoken", saved.getToken());
     assertEquals(admin, saved.getInvitedBy());
     assertTrue(saved.getExpiresAt().isAfter(LocalDateTime.now().plusDays(6)));
-    assertEquals(Boolean.TRUE, result.emailSent());
+    assertTrue(result.emailSent());
+    assertNotNull(result.emailSentAt());
     assertEquals("http://app/invite?token=newtoken", result.inviteUrl());
   }
 
@@ -291,7 +293,7 @@ class AdminUserServiceTest {
     service.createInvitation(new CreateInvitationRequest("new@x.com"));
 
     verify(invitationRepository).deleteAll(List.of(old));
-    verify(invitationRepository).save(any(UserInvitation.class));
+    verify(invitationRepository, times(1)).save(any(UserInvitation.class));
   }
 
   @Test
@@ -313,7 +315,8 @@ class AdminUserServiceTest {
 
     InvitationDTO result = service.createInvitation(new CreateInvitationRequest("new@x.com"));
 
-    assertEquals(Boolean.FALSE, result.emailSent());
+    assertFalse(result.emailSent());
+    assertNull(result.emailSentAt());
     assertEquals("http://app/invite?token=newtoken", result.inviteUrl());
   }
 
@@ -332,7 +335,87 @@ class AdminUserServiceTest {
     assertTrue(pending.getExpiresAt().isAfter(LocalDateTime.now().plusDays(6)));
     assertEquals("tok-a@x.com", pending.getToken());
     assertFalse(result.expired());
-    assertEquals(Boolean.TRUE, result.emailSent());
+    assertTrue(result.emailSent());
+    assertNotNull(result.emailSentAt());
+  }
+
+  @Test
+  void listPendingInvitations_ReportsEmailSentFromPersistedState() {
+    UserInvitation sent = invitation("a@x.com", LocalDateTime.now().plusDays(1), null);
+    sent.setEmailSentAt(LocalDateTime.now().minusHours(1));
+    UserInvitation notSent = invitation("b@x.com", LocalDateTime.now().plusDays(1), null);
+    when(invitationRepository.findAllByUsedAtIsNullOrderByCreatedAtDesc()).thenReturn(List.of(sent, notSent));
+    when(invitationService.buildInviteUrl(anyString())).thenReturn("http://app/invite");
+
+    List<InvitationDTO> result = service.listPendingInvitations();
+
+    assertTrue(result.get(0).emailSent());
+    assertEquals(sent.getEmailSentAt(), result.get(0).emailSentAt());
+    assertFalse(result.get(1).emailSent());
+  }
+
+  @Test
+  void createInvitation_SuccessfulSendPersistsEmailSentAt() {
+    stubInviteBasics();
+    when(userRepository.existsByEmailIgnoreCase("new@x.com")).thenReturn(false);
+    when(invitationRepository.findAllByEmailIgnoreCaseAndUsedAtIsNull("new@x.com")).thenReturn(List.of());
+    when(emailService.sendEmail(anyString(), anyString(), anyString())).thenReturn(true);
+
+    service.createInvitation(new CreateInvitationRequest("new@x.com"));
+
+    verify(invitationRepository, times(1)).save(any(UserInvitation.class));
+    verify(invitationRepository).updateEmailSentAt(any(UUID.class), argThat(d -> d != null));
+  }
+
+  @Test
+  void createInvitation_FailedSendLeavesEmailSentAtNull() {
+    stubInviteBasics();
+    when(userRepository.existsByEmailIgnoreCase("new@x.com")).thenReturn(false);
+    when(invitationRepository.findAllByEmailIgnoreCaseAndUsedAtIsNull("new@x.com")).thenReturn(List.of());
+    when(emailService.sendEmail(anyString(), anyString(), anyString())).thenReturn(false);
+
+    service.createInvitation(new CreateInvitationRequest("new@x.com"));
+
+    verify(invitationRepository, times(1)).save(any(UserInvitation.class));
+    verify(invitationRepository).updateEmailSentAt(any(UUID.class), isNull());
+  }
+
+  @Test
+  void resendInvitation_SuccessUpdatesEmailSentAt() {
+    stubTransactionRunsCallback();
+    UserInvitation pending = invitation("a@x.com", LocalDateTime.now().plusDays(1), null);
+    pending.setEmailSentAt(LocalDateTime.now().minusDays(3));
+    when(invitationRepository.findById(pending.getId())).thenReturn(Optional.of(pending));
+    when(currentUserService.getCurrentUser()).thenReturn(admin);
+    when(invitationRepository.save(pending)).thenReturn(pending);
+    when(invitationService.buildInviteUrl(anyString())).thenReturn("http://app/invite");
+    when(emailService.sendEmail(anyString(), anyString(), anyString())).thenReturn(true);
+
+    InvitationDTO result = service.resendInvitation(pending.getId());
+
+    verify(invitationRepository, times(1)).save(pending);
+    verify(invitationRepository).updateEmailSentAt(eq(pending.getId()), argThat(d -> d != null));
+    assertTrue(result.emailSent());
+    assertNotNull(result.emailSentAt());
+  }
+
+  @Test
+  void resendInvitation_FailedSendClearsEmailSentAt() {
+    stubTransactionRunsCallback();
+    UserInvitation pending = invitation("a@x.com", LocalDateTime.now().plusDays(1), null);
+    pending.setEmailSentAt(LocalDateTime.now().minusDays(3));
+    when(invitationRepository.findById(pending.getId())).thenReturn(Optional.of(pending));
+    when(currentUserService.getCurrentUser()).thenReturn(admin);
+    when(invitationRepository.save(pending)).thenReturn(pending);
+    when(invitationService.buildInviteUrl(anyString())).thenReturn("http://app/invite");
+    when(emailService.sendEmail(anyString(), anyString(), anyString())).thenReturn(false);
+
+    InvitationDTO result = service.resendInvitation(pending.getId());
+
+    verify(invitationRepository, times(1)).save(pending);
+    verify(invitationRepository).updateEmailSentAt(pending.getId(), null);
+    assertFalse(result.emailSent());
+    assertNull(result.emailSentAt());
   }
 
   @Test

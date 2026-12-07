@@ -25,6 +25,8 @@ public class UserInvitation {
 
   private LocalDateTime usedAt;
 
+  private LocalDateTime emailSentAt;
+
   @Column(nullable = false)
   private LocalDateTime createdAt = LocalDateTime.now();
 

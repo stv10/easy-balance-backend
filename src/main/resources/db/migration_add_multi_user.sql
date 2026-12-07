@@ -28,8 +28,10 @@ CREATE TABLE IF NOT EXISTS user_invitation (
     expires_at TIMESTAMP WITHOUT TIME ZONE NOT NULL,
     used_at TIMESTAMP WITHOUT TIME ZONE,
     created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL,
+    email_sent_at TIMESTAMP WITHOUT TIME ZONE,
     invited_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL
 );
+ALTER TABLE user_invitation ADD COLUMN IF NOT EXISTS email_sent_at TIMESTAMP WITHOUT TIME ZONE;
 
 -- 4. user_id nullable en las tablas de dominio
 ALTER TABLE account ADD COLUMN IF NOT EXISTS user_id UUID;

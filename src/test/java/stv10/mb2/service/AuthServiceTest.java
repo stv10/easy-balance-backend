@@ -76,7 +76,7 @@ class AuthServiceTest {
     AccountDisabledException ex = assertThrows(AccountDisabledException.class,
       () -> service.login(new LoginRequest("maria", "pw")));
 
-    assertEquals("Tu cuenta está desactivada. Contactá al administrador.", ex.getMessage());
+    assertEquals("Tu cuenta está desactivada. Contacta al administrador.", ex.getMessage());
   }
 
   @Test

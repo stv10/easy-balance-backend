@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS user_invitation (
     expires_at TIMESTAMP WITHOUT TIME ZONE NOT NULL,
     used_at TIMESTAMP WITHOUT TIME ZONE,
     created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL,
+    email_sent_at TIMESTAMP WITHOUT TIME ZONE,
     invited_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL
 );
 

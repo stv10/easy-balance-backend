@@ -3,7 +3,7 @@ package stv10.mb2.dto;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
-/** emailSent is null when listing; true/false after create or resend. */
+/** emailSent is derived from emailSentAt, the timestamp of the last successful send. */
 public record InvitationDTO(
   UUID id,
   String email,
@@ -11,5 +11,6 @@ public record InvitationDTO(
   LocalDateTime expiresAt,
   boolean expired,
   LocalDateTime createdAt,
-  Boolean emailSent
+  boolean emailSent,
+  LocalDateTime emailSentAt
 ) {}

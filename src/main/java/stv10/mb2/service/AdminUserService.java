@@ -50,7 +50,7 @@ public class AdminUserService {
   public AdminUserDTO updateUserStatus(UUID id, boolean enabled) {
     User user = findUser(id);
     if (user.getId().equals(currentUserService.getCurrentUserId())) {
-      throw new IllegalArgumentException("No podés desactivar tu propio usuario");
+      throw new IllegalArgumentException("No puedes desactivar tu propio usuario");
     }
     rejectAdminTarget(user);
     user.setEnabled(enabled);
@@ -61,7 +61,7 @@ public class AdminUserService {
   public void deleteUser(UUID id) {
     User user = findUser(id);
     if (user.getId().equals(currentUserService.getCurrentUserId())) {
-      throw new IllegalArgumentException("No podés eliminar tu propio usuario");
+      throw new IllegalArgumentException("No puedes eliminar tu propio usuario");
     }
     rejectAdminTarget(user);
     userRepository.delete(user);
@@ -70,7 +70,7 @@ public class AdminUserService {
   @Transactional(readOnly = true)
   public List<InvitationDTO> listPendingInvitations() {
     return invitationRepository.findAllByUsedAtIsNullOrderByCreatedAtDesc().stream()
-      .map(i -> toDto(i, null))
+      .map(this::toDto)
       .toList();
   }
 
@@ -102,7 +102,7 @@ public class AdminUserService {
       return new SavedInvitation(invitationRepository.save(invitation), admin);
     });
 
-    return toDto(result.invitation(), sendInvitationEmail(result.invitation(), result.inviter()));
+    return toDto(sendAndRecord(result.invitation(), result.inviter()));
   }
 
   // Not @Transactional, same reasoning as createInvitation.
@@ -113,7 +113,7 @@ public class AdminUserService {
       return new SavedInvitation(invitationRepository.save(invitation), currentUserService.getCurrentUser());
     });
 
-    return toDto(result.invitation(), sendInvitationEmail(result.invitation(), result.inviter()));
+    return toDto(sendAndRecord(result.invitation(), result.inviter()));
   }
 
   @Transactional
@@ -141,6 +141,18 @@ public class AdminUserService {
     return invitation;
   }
 
+  // emailSentAt reflects the LAST send attempt: the send time on success, null on failure.
+  // Persisted with a targeted UPDATE (never save() the detached entity after the send), so a
+  // concurrently cancelled or used invitation is not resurrected or overwritten.
+  private UserInvitation sendAndRecord(UserInvitation invitation, User inviter) {
+    boolean sent = sendInvitationEmail(invitation, inviter);
+    LocalDateTime sentAt = sent ? LocalDateTime.now() : null;
+    transactionTemplate.execute(status ->
+      invitationRepository.updateEmailSentAt(invitation.getId(), sentAt));
+    invitation.setEmailSentAt(sentAt);
+    return invitation;
+  }
+
   private boolean sendInvitationEmail(UserInvitation invitation, User inviter) {
     String url = invitationService.buildInviteUrl(invitation.getToken());
     String inviterName = HtmlUtils.htmlEscape(inviter.getUsername());
@@ -156,7 +168,7 @@ public class AdminUserService {
     return new AdminUserDTO(u.getId(), u.getUsername(), u.getEmail(), u.getRole(), u.isEnabled(), u.getCreatedAt());
   }
 
-  private InvitationDTO toDto(UserInvitation i, Boolean emailSent) {
+  private InvitationDTO toDto(UserInvitation i) {
     return new InvitationDTO(
       i.getId(),
       i.getEmail(),
@@ -164,6 +176,7 @@ public class AdminUserService {
       i.getExpiresAt(),
       i.getExpiresAt().isBefore(LocalDateTime.now()),
       i.getCreatedAt(),
-      emailSent);
+      i.getEmailSentAt() != null,
+      i.getEmailSentAt());
   }
 }
