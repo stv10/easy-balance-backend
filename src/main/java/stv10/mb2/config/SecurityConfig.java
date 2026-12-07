@@ -49,11 +49,14 @@ public class SecurityConfig {
         .cors(cors -> cors.configurationSource(corsConfigurationSource()))
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(auth -> auth
-            .requestMatchers("/api/auth/**", "/error").permitAll()
+            .requestMatchers("/api/auth/login", "/api/auth/invitations/**", "/api/auth/accept-invitation", "/error").permitAll()
+            .requestMatchers("/api/admin/**").hasRole("ADMIN")
             .anyRequest().authenticated())
         .exceptionHandling(exception -> exception
             .authenticationEntryPoint((request, response, authException) -> response
-                .sendError(HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized")))
+                .sendError(HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized"))
+            .accessDeniedHandler((request, response, accessDeniedException) -> response
+                .sendError(HttpServletResponse.SC_FORBIDDEN, "Forbidden")))
         .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
     return http.build();
@@ -73,7 +76,7 @@ public class SecurityConfig {
       configuration.setAllowCredentials(true);
     }
 
-    configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"));
+    configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
     configuration.setAllowedHeaders(List.of("*"));
 
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

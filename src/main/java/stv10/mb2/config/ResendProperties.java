@@ -9,6 +9,5 @@ import org.springframework.context.annotation.Configuration;
 @Data
 public class ResendProperties {
     private String apiKey;
-    private String toEmail;
     private String fromEmail;
 }

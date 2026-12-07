@@ -10,7 +10,9 @@ import stv10.mb2.model.Tag;
 import stv10.mb2.repository.ExpenseRepository;
 import stv10.mb2.repository.FixedExpenseRepository;
 import stv10.mb2.repository.MonthlyFixedExpenseRepository;
+import stv10.mb2.exception.ResourceNotFoundException;
 import stv10.mb2.repository.TagRepository;
+import stv10.mb2.service.CurrentUserService;
 
 import java.util.List;
 import java.util.Optional;
@@ -26,13 +28,14 @@ public class TagService {
     private final MonthlyFixedExpenseRepository monthlyFixedExpenseRepository;
     private final CreateTagService createTagService;
     private final UpdateTagService updateTagService;
+    private final CurrentUserService currentUserService;
 
     public List<Tag> getAllTags() {
-        return tagRepository.findAll(Sort.by(Sort.Direction.ASC, "name"));
+        return tagRepository.findAllByUserId(currentUserService.getCurrentUserId(), Sort.by(Sort.Direction.ASC, "name"));
     }
 
     public Optional<Tag> getTagById(UUID id) {
-        return tagRepository.findById(id);
+        return tagRepository.findByIdAndUserId(id, currentUserService.getCurrentUserId());
     }
 
     public Tag createTag(CreateTagDTO dto) {
@@ -55,12 +58,11 @@ public class TagService {
 
     @Transactional
     public void deleteTag(UUID id) {
-        if (!tagRepository.existsById(id)) {
-            throw new IllegalArgumentException("Etiqueta no encontrada con id: " + id);
-        }
+        Tag tag = tagRepository.findByIdAndUserId(id, currentUserService.getCurrentUserId())
+                .orElseThrow(() -> new ResourceNotFoundException("Etiqueta no encontrada con id: " + id));
         expenseRepository.unlinkTag(id);
         fixedExpenseRepository.unlinkTag(id);
         monthlyFixedExpenseRepository.unlinkTag(id);
-        tagRepository.deleteById(id);
+        tagRepository.delete(tag);
     }
 }

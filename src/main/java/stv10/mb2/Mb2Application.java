@@ -5,6 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import stv10.mb2.config.AppProperties;
 import stv10.mb2.config.ResendProperties;
 import java.time.ZoneId;
 import java.util.Locale;
@@ -12,7 +13,7 @@ import java.util.TimeZone;
 
 @SpringBootApplication
 @EnableScheduling
-@EnableConfigurationProperties(ResendProperties.class)
+@EnableConfigurationProperties({ResendProperties.class, AppProperties.class})
 public class Mb2Application {
 
 	static void main(String[] args) {

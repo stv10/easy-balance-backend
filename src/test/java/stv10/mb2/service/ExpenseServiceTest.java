@@ -11,8 +11,20 @@ import stv10.mb2.dto.TagMonthHistoryDTO;
 import stv10.mb2.model.Expense;
 import stv10.mb2.model.ExpenseCategory;
 import stv10.mb2.model.Tag;
+import stv10.mb2.model.User;
+import stv10.mb2.dto.SSPRequest;
+import stv10.mb2.dto.SSPResponse;
+import stv10.mb2.dto.CreateExpenseDTO;
+import stv10.mb2.dto.UpdateExpenseDTO;
+import stv10.mb2.exception.ResourceNotFoundException;
+import stv10.mb2.strategy.ExpenseSpecificationBuilder;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import stv10.mb2.repository.AccountRepository;
 import stv10.mb2.repository.ExpenseRepository;
+import stv10.mb2.repository.MonthlyFixedExpenseRepository;
 import stv10.mb2.repository.TagRepository;
 
 import java.math.BigDecimal;
@@ -38,14 +50,31 @@ class ExpenseServiceTest {
     @Mock
     private TagRepository tagRepository;
 
+    @Mock
+    private MonthlyFixedExpenseRepository monthlyFixedExpenseRepository;
+
+    @Mock
+    private ExpenseSpecificationBuilder specificationBuilder;
+
+    @Mock
+    private CurrentUserService currentUserService;
+
     @InjectMocks
     private ExpenseService expenseService;
 
+    private User user;
+    private UUID userId;
     private Tag foodTag;
     private UUID foodTagId;
 
     @BeforeEach
     void setUp() {
+        userId = UUID.randomUUID();
+        user = new User();
+        user.setId(userId);
+        user.setUsername("alice");
+        lenient().when(currentUserService.getCurrentUser()).thenReturn(user);
+        lenient().when(currentUserService.getCurrentUserId()).thenReturn(userId);
         foodTagId = UUID.randomUUID();
         foodTag = Tag.builder()
                 .id(foodTagId)
@@ -71,7 +100,7 @@ class ExpenseServiceTest {
         e2.setTag(null); // Untagged
         e2.setCreatedAt(LocalDateTime.of(2026, 10, 10, 14, 0));
 
-        when(expenseRepository.findByCreatedAtBetween(any(), any())).thenReturn(List.of(e1, e2));
+        when(expenseRepository.findByUserIdAndCreatedAtBetween(eq(userId), any(), any())).thenReturn(List.of(e1, e2));
 
         MonthlyExpensesAnalyticsDTO analytics = expenseService.getMonthlyAnalytics("2026-10");
 
@@ -94,7 +123,7 @@ class ExpenseServiceTest {
 
     @Test
     void getTagHistory_Returns6MonthsWithCurrentInMiddle() {
-        when(expenseRepository.findByTagIdAndCreatedAtBetween(eq(foodTagId), any(), any()))
+        when(expenseRepository.findByUserIdAndTagIdAndCreatedAtBetween(eq(userId), eq(foodTagId), any(), any()))
                 .thenReturn(List.of());
 
         List<TagMonthHistoryDTO> history = expenseService.getTagHistory(foodTagId, "2026-10");
@@ -122,8 +151,8 @@ class ExpenseServiceTest {
         Expense e2 = new Expense();
         e2.setId(e2Id);
 
-        when(tagRepository.findById(foodTagId)).thenReturn(Optional.of(foodTag));
-        when(expenseRepository.findAllById(List.of(e1Id, e2Id))).thenReturn(List.of(e1, e2));
+        when(tagRepository.findByIdAndUserId(foodTagId, userId)).thenReturn(Optional.of(foodTag));
+        when(expenseRepository.findAllByIdInAndUserId(List.of(e1Id, e2Id), userId)).thenReturn(List.of(e1, e2));
         when(expenseRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         List<Expense> updated = expenseService.bulkUpdateExpenseTag(List.of(e1Id, e2Id), foodTagId);
@@ -141,8 +170,8 @@ class ExpenseServiceTest {
         account.setId(accountId);
         account.setBalance(new BigDecimal("1000.00"));
 
-        when(accountRepository.findById(accountId)).thenReturn(Optional.of(account));
-        when(tagRepository.findById(foodTagId)).thenReturn(Optional.of(foodTag));
+        when(accountRepository.findByIdAndUserId(accountId, userId)).thenReturn(Optional.of(account));
+        when(tagRepository.findByIdAndUserId(foodTagId, userId)).thenReturn(Optional.of(foodTag));
         when(expenseRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         stv10.mb2.dto.CreateExpenseDTO dto = new stv10.mb2.dto.CreateExpenseDTO(
@@ -183,9 +212,9 @@ class ExpenseServiceTest {
         existingExpense.setAmount(new BigDecimal("100.00"));
         existingExpense.setAccountId(oldAccountId);
 
-        when(expenseRepository.findById(expenseId)).thenReturn(Optional.of(existingExpense));
-        when(accountRepository.findById(oldAccountId)).thenReturn(Optional.of(oldAccount));
-        when(accountRepository.findById(newAccountId)).thenReturn(Optional.of(newAccount));
+        when(expenseRepository.findByIdAndUserId(expenseId, userId)).thenReturn(Optional.of(existingExpense));
+        when(accountRepository.findByIdAndUserId(oldAccountId, userId)).thenReturn(Optional.of(oldAccount));
+        when(accountRepository.findByIdAndUserId(newAccountId, userId)).thenReturn(Optional.of(newAccount));
         when(expenseRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
         stv10.mb2.dto.UpdateExpenseDTO updateDto = new stv10.mb2.dto.UpdateExpenseDTO(
@@ -207,5 +236,211 @@ class ExpenseServiceTest {
         assertEquals(new BigDecimal("850.00"), newAccount.getBalance()); // Deducted new 150
         verify(accountRepository).save(oldAccount);
         verify(accountRepository).save(newAccount);
+    }
+
+    @Test
+    void updateExpenses_SameAccount_AppliesAmountDifferenceOnce() {
+        UUID accountId = UUID.randomUUID();
+        stv10.mb2.model.Account account = new stv10.mb2.model.Account();
+        account.setId(accountId);
+        account.setBalance(new BigDecimal("1000.00"));
+
+        UUID expenseId = UUID.randomUUID();
+        Expense existingExpense = new Expense();
+        existingExpense.setId(expenseId);
+        existingExpense.setAmount(new BigDecimal("100.00"));
+        existingExpense.setAccountId(accountId);
+
+        when(expenseRepository.findByIdAndUserId(expenseId, userId)).thenReturn(Optional.of(existingExpense));
+        when(accountRepository.findByIdAndUserId(accountId, userId)).thenReturn(Optional.of(account));
+        when(expenseRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        stv10.mb2.dto.UpdateExpenseDTO updateDto = new stv10.mb2.dto.UpdateExpenseDTO(
+                expenseId,
+                "Same account",
+                new BigDecimal("150.00"),
+                ExpenseCategory.OCIO,
+                LocalDateTime.now(),
+                accountId,
+                null,
+                null
+        );
+
+        expenseService.updateExpenses(List.of(updateDto));
+
+        // 1000 + 100 (refund old) - 150 (charge new) = 950
+        assertEquals(new BigDecimal("950.00"), account.getBalance());
+    }
+
+    @Test
+    void createExpenses_SetsCurrentUserOnExpense() {
+        when(expenseRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        CreateExpenseDTO dto = new CreateExpenseDTO(
+                "Cafe", new BigDecimal("10.00"), ExpenseCategory.OCIO, LocalDateTime.now(), null, null, null);
+
+        List<Expense> saved = expenseService.createExpenses(List.of(dto));
+
+        assertSame(user, saved.get(0).getUser());
+    }
+
+    @Test
+    void createExpenses_ForeignAccount_ThrowsNotFoundAndSavesNothing() {
+        UUID foreignAccountId = UUID.randomUUID();
+        when(accountRepository.findByIdAndUserId(foreignAccountId, userId)).thenReturn(Optional.empty());
+
+        CreateExpenseDTO dto = new CreateExpenseDTO(
+                "Cafe", new BigDecimal("10.00"), ExpenseCategory.OCIO, LocalDateTime.now(), foreignAccountId, null, null);
+
+        assertThrows(ResourceNotFoundException.class, () -> expenseService.createExpenses(List.of(dto)));
+        verify(accountRepository, never()).save(any());
+        verify(expenseRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void createExpenses_ForeignTag_ThrowsNotFound() {
+        UUID foreignTagId = UUID.randomUUID();
+        when(tagRepository.findByIdAndUserId(foreignTagId, userId)).thenReturn(Optional.empty());
+
+        CreateExpenseDTO dto = new CreateExpenseDTO(
+                "Cafe", new BigDecimal("10.00"), ExpenseCategory.OCIO, LocalDateTime.now(), null, foreignTagId, null);
+
+        assertThrows(ResourceNotFoundException.class, () -> expenseService.createExpenses(List.of(dto)));
+        verify(expenseRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void updateExpenses_ForeignExpense_ThrowsNotFound() {
+        UUID foreignExpenseId = UUID.randomUUID();
+        when(expenseRepository.findByIdAndUserId(foreignExpenseId, userId)).thenReturn(Optional.empty());
+
+        UpdateExpenseDTO dto = new UpdateExpenseDTO(
+                foreignExpenseId, "x", new BigDecimal("1.00"), ExpenseCategory.VIDA, null, null, null, null);
+
+        assertThrows(ResourceNotFoundException.class, () -> expenseService.updateExpenses(List.of(dto)));
+        verify(expenseRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void updateExpenses_ForeignTargetAccount_ThrowsNotFoundBeforeTouchingBalances() {
+        UUID expenseId = UUID.randomUUID();
+        UUID ownAccountId = UUID.randomUUID();
+        UUID foreignAccountId = UUID.randomUUID();
+        Expense existing = new Expense();
+        existing.setId(expenseId);
+        existing.setAmount(new BigDecimal("100.00"));
+        existing.setAccountId(ownAccountId);
+
+        when(expenseRepository.findByIdAndUserId(expenseId, userId)).thenReturn(Optional.of(existing));
+        when(accountRepository.findByIdAndUserId(foreignAccountId, userId)).thenReturn(Optional.empty());
+
+        UpdateExpenseDTO dto = new UpdateExpenseDTO(
+                expenseId, "x", new BigDecimal("50.00"), ExpenseCategory.VIDA, null, foreignAccountId, null, null);
+
+        assertThrows(ResourceNotFoundException.class, () -> expenseService.updateExpenses(List.of(dto)));
+        verify(accountRepository, never()).save(any());
+    }
+
+    @Test
+    void bulkUpdateExpenseTag_ForeignTag_ThrowsNotFound() {
+        UUID foreignTagId = UUID.randomUUID();
+        when(tagRepository.findByIdAndUserId(foreignTagId, userId)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class,
+                () -> expenseService.bulkUpdateExpenseTag(List.of(UUID.randomUUID()), foreignTagId));
+        verify(expenseRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void updateExpenseTag_ForeignExpense_ThrowsNotFound() {
+        UUID expenseId = UUID.randomUUID();
+        when(expenseRepository.findByIdAndUserId(expenseId, userId)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> expenseService.updateExpenseTag(expenseId, null));
+    }
+
+    @Test
+    void deleteExpense_ForeignOrMissing_IsIgnored() {
+        UUID expenseId = UUID.randomUUID();
+        when(expenseRepository.findByIdAndUserId(expenseId, userId)).thenReturn(Optional.empty());
+
+        expenseService.deleteExpense(expenseId);
+
+        verify(expenseRepository, never()).delete(any(Expense.class));
+        verify(accountRepository, never()).save(any());
+    }
+
+    @Test
+    void deleteExpense_Owned_RestoresBalanceAndDeletes() {
+        UUID expenseId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        Expense expense = new Expense();
+        expense.setId(expenseId);
+        expense.setAmount(new BigDecimal("40.00"));
+        expense.setAccountId(accountId);
+        stv10.mb2.model.Account account = new stv10.mb2.model.Account();
+        account.setId(accountId);
+        account.setBalance(new BigDecimal("100.00"));
+
+        when(expenseRepository.findByIdAndUserId(expenseId, userId)).thenReturn(Optional.of(expense));
+        when(accountRepository.findByIdAndUserId(accountId, userId)).thenReturn(Optional.of(account));
+
+        expenseService.deleteExpense(expenseId);
+
+        assertEquals(new BigDecimal("140.00"), account.getBalance());
+        verify(accountRepository).save(account);
+        verify(expenseRepository).delete(expense);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getExpensesSSP_ComposesUserSpecWithFilterSpecAndQueriesPaged() {
+        SSPRequest request = new SSPRequest();
+        request.setPageIndex(0);
+        request.setPageSize(10);
+        Specification<Expense> filterSpec = (root, query, cb) -> null;
+        when(specificationBuilder.build(any())).thenReturn(filterSpec);
+        when(expenseRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        SSPResponse<Expense> response = expenseService.getExpensesSSP(request);
+
+        assertNotNull(response);
+        verify(specificationBuilder).build(request.getFilters());
+        verify(currentUserService).getCurrentUserId();
+        verify(expenseRepository).findAll(any(Specification.class), any(Pageable.class));
+    }
+
+    @Test
+    void getAllExpenses_ReturnsOnlyCurrentUserExpenses() {
+        when(expenseRepository.findAllByUserId(userId)).thenReturn(List.of(new Expense()));
+
+        assertEquals(1, expenseService.getAllExpenses().size());
+        verify(expenseRepository).findAllByUserId(userId);
+    }
+
+    @Test
+    void createExpenses_ForeignFixedExpense_ThrowsNotFound() {
+        UUID foreignFixedId = UUID.randomUUID();
+        when(monthlyFixedExpenseRepository.findByIdAndUserId(foreignFixedId, userId)).thenReturn(Optional.empty());
+        CreateExpenseDTO dto = new CreateExpenseDTO("x", new BigDecimal("10"), ExpenseCategory.VIDA, null, null, null, foreignFixedId);
+
+        assertThrows(ResourceNotFoundException.class, () -> expenseService.createExpenses(List.of(dto)));
+        verify(expenseRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void updateExpenses_ForeignFixedExpense_ThrowsNotFound() {
+        UUID expenseId = UUID.randomUUID();
+        UUID foreignFixedId = UUID.randomUUID();
+        Expense existing = new Expense();
+        existing.setId(expenseId);
+        existing.setAmount(new BigDecimal("5"));
+        when(expenseRepository.findByIdAndUserId(expenseId, userId)).thenReturn(Optional.of(existing));
+        when(monthlyFixedExpenseRepository.findByIdAndUserId(foreignFixedId, userId)).thenReturn(Optional.empty());
+        UpdateExpenseDTO dto = new UpdateExpenseDTO(expenseId, "x", new BigDecimal("10"), ExpenseCategory.VIDA, null, null, null, foreignFixedId);
+
+        assertThrows(ResourceNotFoundException.class, () -> expenseService.updateExpenses(List.of(dto)));
+        verify(expenseRepository, never()).saveAll(any());
     }
 }
