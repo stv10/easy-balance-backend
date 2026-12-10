@@ -1,8 +1,7 @@
 package stv10.mb2.service;
 
 import lombok.RequiredArgsConstructor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
@@ -18,12 +17,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class EmailAlertService {
 
-  private static final Logger log = LoggerFactory.getLogger(EmailAlertService.class);
-  private static final ZoneId ZONE = ZoneId.of("America/Argentina/Buenos_Aires");
+  private static final ZoneId ZONE = ZoneId.systemDefault();
   private static final String SUBJECT = "⚠️ Recordatorio de Vencimientos Hoy";
 
   private final FixedExpenseRepository fixedExpenseRepository;
@@ -32,14 +31,19 @@ public class EmailAlertService {
 
   @Scheduled(cron = "0 0 9 * * *", zone = "America/Argentina/Buenos_Aires") // Todos los días a las 9 AM
   public void checkAndSendAlerts() {
+
     String apiKey = resendProperties.getApiKey();
     if (apiKey == null || apiKey.isEmpty()) {
       log.warn("Resend API Key is not configured. Skipping email alerts.");
       return;
     }
 
-    int todayDay = LocalDate.now(ZONE).getDayOfMonth();
-    List<FixedExpense> dueToday = fixedExpenseRepository.findByDueDayWithActiveEmailAlerts(todayDay);
+    var today = LocalDate.now(ZONE);
+    int todayDay = today.getDayOfMonth();
+    int todayMonth = today.getMonthValue();
+    int todayYear = today.getYear();
+
+    List<FixedExpense> dueToday = fixedExpenseRepository.findByDueDayWithActiveEmailAlertsAndNotPaid(todayDay, todayMonth, todayYear);
     if (dueToday.isEmpty()) {
       log.info("No fixed expenses due today (day {}).", todayDay);
       return;

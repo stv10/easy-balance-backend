@@ -1,7 +1,6 @@
 package stv10.mb2.service;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -16,10 +15,10 @@ import java.util.Map;
 import java.util.Optional;
 
 /** Sends transactional emails through Resend. Never throws: failures are logged. */
+@Slf4j
 @Service
 public class EmailService {
 
-  private static final Logger log = LoggerFactory.getLogger(EmailService.class);
   private static final String RESEND_URL = "https://api.resend.com/emails";
 
   private final ResendProperties resendProperties;

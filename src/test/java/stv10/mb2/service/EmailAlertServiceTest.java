@@ -62,7 +62,7 @@ class EmailAlertServiceTest {
   void checkAndSendAlerts_SendsOneEmailPerUserWithOnlyTheirExpenses() {
     User ana = user("ana@x.com");
     User beto = user("beto@x.com");
-    when(fixedExpenseRepository.findByDueDayWithActiveEmailAlerts(anyInt())).thenReturn(List.of(
+    when(fixedExpenseRepository.findByDueDayWithActiveEmailAlertsAndNotPaid(anyInt(),anyInt(),anyInt())).thenReturn(List.of(
       expense(ana, "Alquiler"), expense(beto, "Gimnasio"), expense(ana, "Internet")));
 
     service.checkAndSendAlerts();
@@ -84,7 +84,7 @@ class EmailAlertServiceTest {
   void checkAndSendAlerts_OneUserFailingDoesNotBlockOthers() {
     User ana = user("ana@x.com");
     User beto = user("beto@x.com");
-    when(fixedExpenseRepository.findByDueDayWithActiveEmailAlerts(anyInt())).thenReturn(List.of(
+    when(fixedExpenseRepository.findByDueDayWithActiveEmailAlertsAndNotPaid(anyInt(),anyInt(),anyInt())).thenReturn(List.of(
       expense(ana, "Alquiler"), expense(beto, "Gimnasio")));
     when(emailService.sendEmail(org.mockito.ArgumentMatchers.eq("ana@x.com"), anyString(), anyString()))
       .thenThrow(new RuntimeException("boom"));
@@ -100,7 +100,7 @@ class EmailAlertServiceTest {
   void checkAndSendAlerts_SendReturningFalseDoesNotBlockOthers() {
     User ana = user("ana@x.com");
     User beto = user("beto@x.com");
-    when(fixedExpenseRepository.findByDueDayWithActiveEmailAlerts(anyInt())).thenReturn(List.of(
+    when(fixedExpenseRepository.findByDueDayWithActiveEmailAlertsAndNotPaid(anyInt(),anyInt(),anyInt())).thenReturn(List.of(
       expense(ana, "Alquiler"), expense(beto, "Gimnasio")));
     when(emailService.sendEmail(org.mockito.ArgumentMatchers.eq("ana@x.com"), anyString(), anyString()))
       .thenReturn(false);
@@ -114,7 +114,7 @@ class EmailAlertServiceTest {
 
   @Test
   void checkAndSendAlerts_NoEmailWhenNothingDue() {
-    when(fixedExpenseRepository.findByDueDayWithActiveEmailAlerts(anyInt())).thenReturn(List.of());
+    when(fixedExpenseRepository.findByDueDayWithActiveEmailAlertsAndNotPaid(anyInt(),anyInt(),anyInt())).thenReturn(List.of());
 
     service.checkAndSendAlerts();
 
